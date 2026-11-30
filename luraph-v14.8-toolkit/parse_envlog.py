@@ -53,8 +53,10 @@ def parse(text):
         body_start = i
         break
 
-    # strings section: \0ENVLOG-STRINGS .. \0ENVLOG-END (rest of block)
-    sm = re.search(r"\0ENVLOG-STRINGS\n(.*?)\0ENVLOG-END", block, re.S)
+    # strings section: \0ENVLOG-STRINGS .. \0ENVLOG-END (rest of block).
+    # `block` stops before the end marker, so put it back for the search.
+    sm = re.search(r"\0ENVLOG-STRINGS\n(.*?)\0ENVLOG-END",
+                   block + "\0ENVLOG-END", re.S)
     if sm:
         strings = [l for l in sm.group(1).split('\n') if l.strip()]
 

@@ -17,6 +17,13 @@ Options (key=val, forwarded to __CONFIG):
   prelude=CODE   Lua code that runs untraced before the script
   max_stmts=N    statement budget (default 250000)
   time_budget=N  seconds (default 30)
+  spin=N         enable the __SPIN watchdog (loop_guard.py sites)
+  spin_seconds=N abort when a guarded loop makes no statement/proxy progress
+                 for N seconds (default 20 with guard=1)
+  guard=1        rewrite the protected source with loop_guard.py first:
+                 every loop body bumps __SPIN so a pure-Lua spin (no
+                 environment access) still hits the time budget instead of
+                 hanging the run forever. Requires spin=1.
 
 Note: envlog.luau expects globals __SOURCE (protected script), __CONFIG,
 __ROBLOX (datatypes/enums/classes) and __UNICODE (decomp/ccc/comp tables);
@@ -56,6 +63,33 @@ def build(protected_path, out_path, cfg_pairs):
             sys.exit(f"bad option (want key=val): {pair}")
         k, v = pair.split('=', 1)
         cfg[k] = v
+    if cfg.get('guard') in ('1', 'true'):
+        # a Luraph VM that spins inside pure local arithmetic never reaches
+        # envlog's budget checks; rewrite every loop body to bump __SPIN
+        sys.path.insert(0, HERE)
+        import loop_guard
+        toks = loop_guard.tokenize(src)
+        pos = sorted(set(loop_guard.body_positions(toks)))
+        out, prev = [], 0
+        for p in pos:
+            out.append(src[prev:p])
+            out.append(loop_guard.FULL_GUARD_T % p)
+            prev = p
+        out.append(src[prev:])
+        src = ''.join(out)
+        print(f"loop guard: {len(pos)} loop bodies", file=sys.stderr)
+        cfg.pop('guard', None)
+        # spin_seconds is the real watchdog (wall clock without progress);
+        # the iteration-count fallback stays high so a slow-but-progressing
+        # decode is not mistaken for a spin
+        cfg.setdefault('spin', '100000')
+        cfg.setdefault('spin_seconds', '20')
+        # also guard chunks the payload loadstrings at runtime (layered
+        # Luraph builds decode a second stage and run it)
+        cfg.setdefault('guard_loaded', '1')
+    # phantom_kids is opt-in: it makes loops over unknown instances execute
+    # their body once, but the phantom child can change control flow, so it is
+    # off by default (pass phantom_kids=1 to enable for loop-body recovery)
 
     # Roblox API data (classes/enums for GetService validation + proxies):
     # generated once; embed directly so the runtime works offline
@@ -63,8 +97,10 @@ def build(protected_path, out_path, cfg_pairs):
                        encoding='utf-8').read()
     cfg_fields = []
     for k, v in cfg.items():
-        if v in ('1', '0', 'true', 'false'):
-            vv = 'true' if v in ('1', 'true') else 'false'
+        # only the literal words are booleans: `1`/`0` must stay numbers so
+        # options like spin=1 (compared with >=) do not become `true`/`false`
+        if v in ('true', 'false'):
+            vv = v
         elif re.fullmatch(r"-?\d+(\.\d+)?", v):
             vv = v  # numeric option: keep as a number
         else:

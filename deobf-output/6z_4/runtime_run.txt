@@ -1,0 +1,330 @@
+-- run status: aborted: no progress for 20s (script spinning in its own code)
+-- 162 statements recorded in 36.66s
+--@1 
+-- loadstring() of 68975 bytes: "local H=...;return({Mw=function(n,v,p,R,S)local s=(v[8][p]);p=nil;v=(37);repeat if v==64.0 then n:jw(p,s,R);break;else v=(64);p=#s;end;until false;(s)[p+2.0]=S;s[p+3.0]=(8.0);end,Yr=function(n,v,p,R)l"
+--@2 
+
+task.spawn(function(...)
+end)
+--@2 
+task.spawn(function(...)
+end)
+--@2 
+task.delay(969, function(...)
+end)
+--@1 
+local ScreenGui = Instance.new("ScreenGui")
+--@1 
+local Frame = Instance.new("Frame")
+--@1 
+Frame.Position = UDim2.new(0, 0, 0, 0)
+--@1 
+Frame.Size = UDim2.new(0, 100, 0, 267)
+--@1 
+Frame.Parent = ScreenGui
+--@1 
+local Path2D = Instance.new("Path2D")
+--@1 
+Path2D.Parent = Frame
+--@1 
+Path2D:SetControlPoints({ Path2DControlPoint.new(UDim2.new(0.5, -9, 0.25, -10), UDim2.new(0, -3, 0, 7), UDim2.new(0, 0, 0, 0)), Path2DControlPoint.new(UDim2.new(0.25, -4, 0.375, -6), UDim2.new(0, -5, 0, 5), UDim2.new(-0.125, -7, -0.125, 4)), Path2DControlPoint.new(UDim2.new(0.5, -1, 0.375, -1), UDim2.new(0, -4, 0, -2), UDim2.new(0, 4, -0.125, -5)), Path2DControlPoint.new(UDim2.new(0.25, -8, 0, -4), UDim2.new(0, 0, 0, -1), UDim2.new(0, 0, 0, 0)), Path2DControlPoint.new(UDim2.new(0.5, -4, 0, -6), UDim2.new(0, 0, 0.0625, -1), UDim2.new(0, 0, 0, 0)) })
+--@1 
+Path2D:GetLength()
+--@1 
+Path2D:GetPositionOnCurve(0.60000002384185791)
+--@1 
+Path2D:GetPositionOnCurve(0.13333334028720856)
+--@1 
+Path2D:GetPositionOnCurve(0.875)
+--@1 
+Path2D:GetTangentOnCurve(0.72727274894714355)
+--@1 
+Path2D:GetTangentOnCurve(0.26666668057441711)
+--@1 
+Path2D:GetPositionOnCurveArcLength(0.15384615957736969)
+--@1 
+Path2D:GetPositionOnCurveArcLength(0.57142859697341919)
+--@1 
+Path2D:GetPositionOnCurveArcLength(0.83333331346511841)
+--@1 
+Path2D:GetTangentOnCurveArcLength(0.066666670143604279)
+--@1 
+Path2D:GetTangentOnCurveArcLength(0.73333334922790527)
+--@1 
+Path2D:GetTangentOnCurveArcLength(0.38461539149284363)
+--@1 
+ScreenGui:Destroy()
+--@1 
+local ScreenGui2 = Instance.new("ScreenGui")
+--@1 
+local Frame2 = Instance.new("Frame")
+--@1 
+Frame2.Position = UDim2.new(0, 148, 0, -295)
+--@1 
+Frame2.Size = UDim2.new(0, 828, 0, 690)
+--@1 
+Frame2.Parent = ScreenGui2
+--@1 
+local Frame3 = Instance.new("Frame")
+--@1 
+Frame3.Position = UDim2.new(1.5, 52, 1.875, -84)
+--@1 
+Frame3.Size = UDim2.new(0, 79, 0.125, 53)
+--@1 
+Frame3.AnchorPoint = Vector2.new(0.875, 1)
+--@1 
+Frame3.LayoutOrder = 9
+--@1 
+Frame3.Rotation = -236
+--@1 
+Frame3.Parent = Frame2
+--@1 
+local UIScale = Instance.new("UIScale")
+--@1 
+UIScale.Scale = 1.5625
+--@1 
+UIScale.Parent = Frame3
+--@1 
+local UIPadding = Instance.new("UIPadding")
+--@1 
+UIPadding.PaddingTop = UDim.new(1, 12)
+--@1 
+UIPadding.PaddingBottom = UDim.new(0, 3)
+--@1 
+UIPadding.PaddingLeft = UDim.new(1, 16)
+--@1 
+UIPadding.PaddingRight = UDim.new(0.875, 4)
+--@1 
+UIPadding.Parent = Frame3
+--@1 
+local TextButton = Instance.new("TextButton")
+--@1 
+TextButton.Position = UDim2.new(1.25, 52, 1.4375, -75)
+--@1 
+TextButton.Size = UDim2.new(0.5, 77, 0, 148)
+--@1 
+TextButton.LayoutOrder = 3
+--@1 
+TextButton.Rotation = 712
+--@1 
+TextButton.Parent = Frame3
+--@1 
+local UISizeConstraint = Instance.new("UISizeConstraint")
+--@1 
+UISizeConstraint.MinSize = Vector2.new(13, 29)
+--@1 
+UISizeConstraint.MaxSize = Vector2.new(249, 714)
+--@1 
+UISizeConstraint.Parent = TextButton
+--@1 
+local UIScale2 = Instance.new("UIScale")
+--@1 
+UIScale2.Scale = 0.5625
+--@1 
+UIScale2.Parent = TextButton
+--@1 
+local UIPadding2 = Instance.new("UIPadding")
+--@1 
+UIPadding2.PaddingTop = UDim.new(0.875, 9)
+--@1 
+UIPadding2.PaddingBottom = UDim.new(0, 9)
+--@1 
+UIPadding2.PaddingLeft = UDim.new(1, 12)
+--@1 
+UIPadding2.PaddingRight = UDim.new(0.25, 14)
+--@1 
+UIPadding2.Parent = TextButton
+--@1 
+local TextLabel = Instance.new("TextLabel")
+--@1 
+TextLabel.Position = UDim2.new(0.875, -138, 0, 101)
+--@1 
+TextLabel.Size = UDim2.new(0.125, 144, 1, 131)
+--@1 
+TextLabel.AnchorPoint = Vector2.new(0.15625, 0.625)
+--@1 
+TextLabel.LayoutOrder = 9
+--@1 
+TextLabel.Rotation = -463
+--@1 
+TextLabel.Parent = TextButton
+--@1 
+local UIPadding3 = Instance.new("UIPadding")
+--@1 
+UIPadding3.PaddingTop = UDim.new(0, 6)
+--@1 
+UIPadding3.PaddingBottom = UDim.new(0.046875, 7)
+--@1 
+UIPadding3.PaddingLeft = UDim.new(0.625, 19)
+--@1 
+UIPadding3.PaddingRight = UDim.new(0.5, 2)
+--@1 
+UIPadding3.Parent = TextLabel
+--@1 
+local UISizeConstraint2 = Instance.new("UISizeConstraint")
+--@1 
+UISizeConstraint2.MinSize = Vector2.new(39, 4)
+--@1 
+UISizeConstraint2.MaxSize = Vector2.new(2235, 476)
+--@1 
+UISizeConstraint2.Parent = TextLabel
+--@1 
+local UIScale3 = Instance.new("UIScale")
+--@1 
+UIScale3.Scale = 1.3125
+--@1 
+UIScale3.Parent = TextLabel
+--@1 
+local TextLabel2 = Instance.new("TextLabel")
+--@1 
+TextLabel2.Position = UDim2.new(0.75, -123, -1, 43)
+--@1 
+TextLabel2.Size = UDim2.new(0, 91, 0.53125, 100)
+--@1 
+TextLabel2.AnchorPoint = Vector2.new(0, 0.5625)
+--@1 
+TextLabel2.LayoutOrder = 6
+--@1 
+TextLabel2.Parent = Frame2
+--@1 
+local UISizeConstraint3 = Instance.new("UISizeConstraint")
+--@1 
+UISizeConstraint3.MinSize = Vector2.new(8, 40)
+--@1 
+UISizeConstraint3.MaxSize = Vector2.new(520, 5001)
+--@1 
+UISizeConstraint3.Parent = TextLabel2
+--@1 
+local UIPadding4 = Instance.new("UIPadding")
+--@1 
+UIPadding4.PaddingTop = UDim.new(0.8125, 16)
+--@1 
+UIPadding4.PaddingBottom = UDim.new(0, 15)
+--@1 
+UIPadding4.PaddingRight = UDim.new(0.25, 14)
+--@1 
+UIPadding4.Parent = TextLabel2
+--@1 
+local UIScale4 = Instance.new("UIScale")
+--@1 
+UIScale4.Scale = 1.75
+--@1 
+UIScale4.Parent = TextLabel2
+--@1 
+local TextButton2 = Instance.new("TextButton")
+--@1 
+TextButton2.Position = UDim2.new(2, 16, 0.5, 12)
+--@1 
+TextButton2.Size = UDim2.new(0.375, 76, 0, 83)
+--@1 
+TextButton2.AnchorPoint = Vector2.new(0.75, 0.375)
+--@1 
+TextButton2.LayoutOrder = 9
+--@1 
+TextButton2.Rotation = -318
+--@1 
+TextButton2.Parent = TextLabel
+--@1 
+local TextButton3 = Instance.new("TextButton")
+--@1 
+TextButton3.Position = UDim2.new(1.09375, -43, -2, -22)
+--@1 
+TextButton3.Size = UDim2.new(1, 13, 0.125, 17)
+--@1 
+TextButton3.AnchorPoint = Vector2.new(0.125, 0.25)
+--@1 
+TextButton3.LayoutOrder = 1
+--@1 
+TextButton3.Rotation = -517
+--@1 
+TextButton3.Parent = TextLabel2
+--@1 
+local UISizeConstraint4 = Instance.new("UISizeConstraint")
+--@1 
+UISizeConstraint4.MinSize = Vector2.new(19, 45)
+--@1 
+UISizeConstraint4.MaxSize = Vector2.new(2215, 4378)
+--@1 
+UISizeConstraint4.Parent = TextButton3
+--@1 
+local UIScale5 = Instance.new("UIScale")
+--@1 
+UIScale5.Scale = 2
+--@1 
+UIScale5.Parent = TextButton3
+--@1 
+local UIPadding5 = Instance.new("UIPadding")
+--@1 
+UIPadding5.PaddingTop = UDim.new(0.78125, 18)
+--@1 
+UIPadding5.PaddingBottom = UDim.new(1, 16)
+--@1 
+UIPadding5.PaddingLeft = UDim.new(1, 17)
+--@1 
+UIPadding5.PaddingRight = UDim.new(0.75, 8)
+--@1 
+UIPadding5.Parent = TextButton3
+--@1 
+local TextButton4 = Instance.new("TextButton")
+--@1 
+TextButton4.Position = UDim2.new(0, 2, -1.75, 105)
+--@1 
+TextButton4.Size = UDim2.new(0.25, 119, 0.40625, 14)
+--@1 
+TextButton4.LayoutOrder = 7
+--@1 
+TextButton4.Rotation = -141
+--@1 
+TextButton4.Parent = TextLabel2
+--@1 
+local UISizeConstraint5 = Instance.new("UISizeConstraint")
+--@1 
+UISizeConstraint5.MinSize = Vector2.new(7, 8)
+--@1 
+UISizeConstraint5.MaxSize = Vector2.new(2239, 2307)
+--@1 
+UISizeConstraint5.Parent = TextButton4
+--@1 
+local UIScale6 = Instance.new("UIScale")
+--@1 
+UIScale6.Parent = TextButton4
+--@1 
+local TextButton5 = Instance.new("TextButton")
+--@1 
+TextButton5.Position = UDim2.new(-0.09375, 43, -1, -14)
+--@1 
+TextButton5.Size = UDim2.new(0.125, 45, 0.125, 33)
+--@1 
+TextButton5.AnchorPoint = Vector2.new(0.375, 1)
+--@1 
+TextButton5.LayoutOrder = 9
+--@1 
+TextButton5.Rotation = -455
+--@1 
+TextButton5.Parent = TextLabel
+--@1 
+local UIScale7 = Instance.new("UIScale")
+--@1 
+UIScale7.Scale = 2
+--@1 
+UIScale7.Parent = TextButton5
+--@1 
+local UISizeConstraint6 = Instance.new("UISizeConstraint")
+--@1 
+UISizeConstraint6.MinSize = Vector2.new(42, 41)
+--@1 
+UISizeConstraint6.MaxSize = Vector2.new(3438, 1745)
+--@1 
+UISizeConstraint6.Parent = TextButton5
+--@1 
+local UIPadding6 = Instance.new("UIPadding")
+--@1 
+UIPadding6.PaddingTop = UDim.new(0.3125, 19)
+--@1 
+UIPadding6.PaddingBottom = UDim.new(1, 2)
+--@1 
+UIPadding6.PaddingLeft = UDim.new(0.75, 6)
+--@1 
+UIPadding6.PaddingRight = UDim.new(0.34375, 11)
+--@1 
+UIPadding6.Parent = TextButton5

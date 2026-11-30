@@ -1,0 +1,62 @@
+-- run status: aborted: no progress for 25s (script spinning in its own code)
+-- 27 statements recorded in 27.14s
+--@2 
+
+task.spawn(function(...)
+end)
+--@2 
+task.spawn(function(...)
+end)
+--@2 
+task.delay(818, function(...)
+end)
+--@1 
+local ScreenGui = Instance.new("ScreenGui")
+--@1 
+local Frame = Instance.new("Frame")
+--@1 
+Frame.Position = UDim2.new(0, 0, 0, 0)
+--@1 
+Frame.Size = UDim2.new(0, 205, 0, 247)
+--@1 
+Frame.Parent = ScreenGui
+--@1 
+local Path2D = Instance.new("Path2D")
+--@1 
+Path2D.Parent = Frame
+--@1 
+Path2D:SetControlPoints({ Path2DControlPoint.new(UDim2.new(0.375, 9, 0, 1), UDim2.new(0, 1, 0, -3), UDim2.new(0, -3, 0, -4)), Path2DControlPoint.new(UDim2.new(0.25, -7, 0.5, 3), UDim2.new(0, -3, 0.125, 4), UDim2.new(-0.0625, -7, 0.125, -8)), Path2DControlPoint.new(UDim2.new(0.5, -9, 0, -6), UDim2.new(0, -2, 0, 5), UDim2.new(0, -3, 0, -4)), Path2DControlPoint.new(UDim2.new(0, -3, 0, 5), UDim2.new(0, 0, 0.125, -6), UDim2.new(0, 6, 0, -2)), Path2DControlPoint.new(UDim2.new(0.5, -5, 0.5, 8), UDim2.new(0, 0, 0, 0), UDim2.new(0, -5, -0.125, -8)) })
+--@1 
+Path2D:GetLength()
+--@1 
+Path2D:GetPositionOnCurve(0.25)
+--@1 
+Path2D:GetPositionOnCurve(0.20000000298023224)
+--@1 
+Path2D:GetTangentOnCurve(0.60000002384185791)
+--@1 
+Path2D:GetTangentOnCurve(0.92857140302658081)
+--@1 
+Path2D:GetTangentOnCurve(0.18181818723678589)
+--@1 
+Path2D:GetPositionOnCurveArcLength(0.25)
+--@1 
+Path2D:GetPositionOnCurveArcLength(0.83333331346511841)
+--@1 
+Path2D:GetTangentOnCurveArcLength(0.3333333432674408)
+--@1 
+Path2D:GetTangentOnCurveArcLength(0.1666666716337204)
+--@1 
+ScreenGui:Destroy()
+--@2 
+local connection = game.DescendantAdded:Connect(function(descendant)
+end)
+--@1 
+connection:Disconnect()
+--@2 
+local connection2 = workspace.DescendantAdded:Connect(function(descendant2)
+end)
+--@1 
+connection2:Disconnect()
+--@1 
+Instance.new("Folder")

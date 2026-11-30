@@ -115,7 +115,40 @@ luau combined.luau > run.txt
 
 # extract the reconstructed Luau source, strings, chunks, status
 python3 parse_envlog.py run.txt out_dir/
+
+# hard samples: add the loop guard so a pure-Lua spin cannot hang forever
+python3 build_runtime.py protected.lua combined.luau guard=1 max_stmts=800000 \
+        time_budget=60 spin_seconds=30
+luau combined.luau > run.txt
 ```
+
+### The loop guard (`guard=1`)
+
+The runtime can only enforce its statement/time budget when the payload
+touches the environment (`emit`, proxy call). A Luraph VM that spins inside
+pure local arithmetic never gets there, and Luau has no `debug.sethook`, so
+the process would hang with no output. `loop_guard.py` rewrites every
+`while ... do`, `for ... do` and `repeat` body of the protected source to
+start with
+
+```lua
+if __SPIN then __SPIN.n+=1; if __SPIN.n>=__SPIN.step then __SPIN.f(<site>) end end
+```
+
+`__SPIN` is installed by envlog when `spin` is enabled and is `nil` in a real
+Roblox session (the guard is inert there). The watchdog aborts when a guarded
+loop makes no statement/proxy progress for `spin_seconds` (wall clock), and
+reports the source offset of the loop it was stuck in (`\0SPIN site N`), so a
+genuine anti-tamper spin is visible instead of hanging. The guard is applied
+by `build_runtime.py guard=1` (no separate step needed).
+
+`guard=1` also sets `guard_loaded=1`: layered builds decode a second stage
+and run it with `loadstring`, so envlog's `loadstring` hook rewrites that
+chunk with the same watchdog (a byte scanner skips strings and comments, and
+the original chunk is used if the rewrite does not compile). This is what
+lets loader-style samples (`6z_4`, `6z_8`, `z20_1`) produce a result instead
+of hanging: they now stop at the second stage's spin and keep everything
+recorded up to it.
 
 Verified on real samples: the runtime passes Luraph's decompression and
 anti-tamper stages, and reconstructs the payload's actual statements into
@@ -123,7 +156,15 @@ readable Luau (see `deobf-output/6z_7/runtime_source.luau` — the recovered
 source of a moonlight-hub egg script: GetService(TweenService/RunService/
 CoreGui), FindFirstChild, global toggles...). Budget note: per-sample VM
 decompression needs 80K–700K counted statements; too small aborts with
-"budget exhausted", too large can loop forever — tune `max_stmts=`.
+"budget exhausted", too large can loop forever — tune `max_stmts=`, or use
+`guard=1` so a spin is cut off by `spin_seconds` instead of hanging.
+
+Some v14.8 samples are deliberately hostile: the payload runs an endless
+loop of pure arithmetic after a while (anti-tamper / PRNG or Path2D stress
+tests). With `guard=1` those runs end with
+`aborted: no progress for Ns (script spinning in its own code)` and keep
+everything reconstructed up to that point; the `\0SPIN site N` line names
+the loop's source offset in the protected file.
 
 ## Luau sandbox (dynamic analysis)
 
@@ -169,6 +210,13 @@ Python 3.8+ (tested on 3.14). No third-party packages.
 * `luraph_deobf.py` — main CLI: detection, blob extraction, base-85 decoding,
   string-constant recovery, Lua beautifier, unpack driver
 * `luraph_arith.py` — port of the loader-stage arithmetic/LZ77 decompressor
+* `build_runtime.py` — assembles the dynamic runtime around a protected file
+  (`guard=1`, `spin_seconds=N`, `dump_strings=1`, `serve=1`, budgets)
+* `loop_guard.py` — inserts the `__SPIN` watchdog into every loop body so a
+  pure-Lua spin hits the wall-clock budget instead of hanging
+* `parse_envlog.py` — splits a runtime run into `source.luau`, `strings.txt`,
+  chunks and status
+* `gen_roblox_data.py` — generates the enums/classes API data envlog uses
 
 ## Credits
 

@@ -829,6 +829,12 @@ local function iterProxy(p, how)
 			local b = { lines = {}, waits = {} }
 			kp = newP({ kind = "name", gen = true, name = paramName(how == "ipairs" and "i" or "k"), tname = "number" })
 			vp = newP({ kind = "name", gen = true, name = paramName("v"), tname = "Instance" })
+			-- toolkit patch (opt-in, CFG.phantom_kids): an unknown instance
+			-- (service, workspace, FindFirstChild result) has no children in
+			-- the model, so a `for _, c in pairs(inst:GetChildren())` body
+			-- would be lost. The synthetic child looks like a BasePart so
+			-- guards such as `if c:IsA("Part") then c:Destroy() end` run.
+			if CFG.phantom_kids then INFO[vp].className = "Part" end
 			local header = "for " .. tok(kp) .. ", " .. tok(vp) .. " in " ..
 				(how and (how .. "(" .. tok(p) .. ")") or tok(p)) .. " do"
 			emit({ header = header, block = b })
@@ -1501,6 +1507,7 @@ local function onCall(p, ...)
 	if self and RUNSERVICE_BOOL[name] ~= nil then
 		return RUNSERVICE_BOOL[name]
 	end
+
 	if sinfo and (sinfo.created or sinfo.kids) then
 		if name == "GetChildren" then
 			emit({ text = calleeText .. "()" })
@@ -2381,6 +2388,73 @@ local function srcKey(src)
 	end
 	return #src .. "_" .. h
 end
+-- toolkit patch (CFG.guard_loaded): insert the __SPIN watchdog into a chunk
+-- that a layered script loadstrings at runtime (the top-level source is
+-- guarded by loop_guard.py at build time, but decoded chunks are not). A
+-- byte scanner skips strings/comments and appends the guard after every
+-- `do` / `repeat` keyword; if the result does not compile, the caller falls
+-- back to the original chunk.
+local function spinPatch(src)
+	if R.type(src) ~= "string" or #src < 64 then return src end
+	local out, i, n, last = {}, 1, #src, 1
+	local function add(s) out[#out + 1] = s end
+	local function at(j) return R.sub(src, j, j) end
+	local function isWord(c) return R.find(c, "^[%w_]") ~= nil end
+	while i <= n do
+		local c = at(i)
+		if c == "[" then
+			local j, eq = i + 1, 0
+			while at(j) == "=" do eq += 1; j += 1 end
+			if at(j) == "[" then
+				local closer = "]" .. R.rep("=", eq) .. "]"
+				local k = R.find(src, closer, j + 1, true)
+				i = k and (k + #closer) or (n + 1)
+			else
+				i += 1
+			end
+		elseif c == "-" and at(i + 1) == "-" then
+			local j = i + 2
+			if at(j) == "[" then
+				local k, eq = j + 1, 0
+				while at(k) == "=" do eq += 1; k += 1 end
+				if at(k) == "[" then
+					local closer = "]" .. R.rep("=", eq) .. "]"
+					local m = R.find(src, closer, k + 1, true)
+					i = m and (m + #closer) or (n + 1)
+				else
+					i = j
+				end
+			else
+				local m = R.find(src, "\n", j, true)
+				i = m or (n + 1)
+			end
+		elseif c == '"' or c == "'" then
+			local j = i + 1
+			while j <= n do
+				local d = at(j)
+				if d == "\\" then j += 2
+				elseif d == c then j += 1; break
+				else j += 1 end
+			end
+			i = j
+		elseif isWord(c) then
+			local j = i + 1
+			while j <= n and isWord(at(j)) do j += 1 end
+			local word = R.sub(src, i, j - 1)
+			if word == "do" or word == "repeat" then
+				add(R.sub(src, last, j - 1))
+				add(" if __SPIN then __SPIN.n+=1;if __SPIN.n>=__SPIN.step then __SPIN.f("
+					.. i .. ") end end;")
+				last = j
+			end
+			i = j
+		else
+			i += 1
+		end
+	end
+	add(R.sub(src, last))
+	return R.concat(out)
+end
 E.loadstring = function(src, chunkname)
 	if isP(src) then
 		return exprP("loadstring(" .. tok(src) .. ")", "function")
@@ -2400,7 +2474,16 @@ E.loadstring = function(src, chunkname)
 				"%0__SPIN.n=__SPIN.n+1;if __SPIN.n>=__SPIN.step then __SPIN.f()end;")
 		end
 	end
-	local f, err = R.loadstring(patched or src, chunkname)
+	local final = patched or src
+	local f, err
+	if CFG.guard_loaded then
+		local g = spinPatch(final)
+		if g ~= final then
+			f, err = R.loadstring(g, chunkname)
+			if f then final = g end
+		end
+	end
+	if not f then f, err = R.loadstring(final, chunkname) end
 	if not f then return nil, err end
 	R.setfenv(f, ENV)
 	comment("loadstring() of " .. #src .. " bytes: " .. quote(R.sub(src, 1, 200)))
@@ -3466,29 +3549,52 @@ for _, pid in CFG.skip_protos or {} do E.__SKIPP[pid] = true end
 if CFG.spin then
 	local sw = { n = 0, step = 1048576 }
 	local idle, lastS, lastId = 0, -1, -1
-	sw.f = function()
+	local lastP = START
+	sw.f = function(site)
 		sw.n = 0
+		if site then sw.site = site end
+		local now = R.clock()
+		-- toolkit patch: loop_guard.py inserts __SPIN calls into the script's
+		-- own loops. A long pure-Lua decode is legitimate, so the watchdog
+		-- first honours the wall-clock budget instead of declaring an endless
+		-- loop after N checks; only a loop that outlives time_budget aborts.
+		if now - START > TIME_BUDGET then
+			ABORT_REASON = ABORT_REASON or "time budget exhausted"
+			if sw.site then R.print("\0SPIN site " .. R.tostring(sw.site)) end
+			checkBudget()
+		end
 		-- VM steps are progress for harness.run_once's stall check (this
 		-- watchdog decides when they stop being progress)
-		if CFG.heartbeat and R.clock() - (CFG._hb or START) > CFG.heartbeat then
-			CFG._hb = R.clock()
+		if CFG.heartbeat and now - (CFG._hb or START) > CFG.heartbeat then
+			CFG._hb = now
 			R.print("\0HB\n" .. R.rep(" ", 16384))
 		end
 		if stmtCount ~= lastS or nextId ~= lastId then
 			idle, lastS, lastId = 0, stmtCount, nextId
+			lastP = now
 			return
 		end
 		if CHAIN.decodeUntil then
 			-- a requested constant is being decoded (dumpProtos): time limit only
-			if R.clock() > CHAIN.decodeUntil then
+			if now > CHAIN.decodeUntil then
 				ABORT_REASON = "constant decode took too long"
 				R.error(ABORT, 0)
 			end
 			return
 		end
 		idle += 1
+		-- no statement/proxy progress for spin_seconds: the script's own code
+		-- is spinning (anti-tamper) or in a huge pure-Lua computation. The
+		-- wall-clock test is far more reliable than an iteration count: the
+		-- loader and the VM dispatch loop cost very different time per step.
+		if CFG.spin_seconds and now - lastP > CFG.spin_seconds then
+			ABORT_REASON = ABORT_REASON or R.fmt("no progress for %ss (script spinning in its own code)", CFG.spin_seconds)
+			if sw.site then R.print("\0SPIN site " .. R.tostring(sw.site)) end
+			checkBudget()
+		end
 		if idle >= CFG.spin then
 			ABORT_REASON = ABORT_REASON or "endless loop in the script's own code (no environment access)"
+			if sw.site then R.print("\0SPIN site " .. R.tostring(sw.site)) end
 			checkBudget()
 		end
 	end
@@ -4499,8 +4605,8 @@ local function render()
 	-- give locals to results that are referenced (in creation order)
 	for id = 1, nextId do
 		local p = BYID[id]
-		local info = INFO[p]
-		if info.kind == "call" and info.stmt and present[info.stmt] and (used[id] or info.forceVar) then
+		local info = p and INFO[p]
+		if info and info.kind == "call" and info.stmt and present[info.stmt] and (used[id] or info.forceVar) then
 			info.var = uniqueName(info.hint)
 		end
 	end

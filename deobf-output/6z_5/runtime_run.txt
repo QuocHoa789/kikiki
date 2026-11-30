@@ -1,0 +1,68 @@
+-- run status: aborted: no progress for 25s (script spinning in its own code)
+-- 30 statements recorded in 28.81s
+--@2 
+
+task.spawn(function(...)
+end)
+--@2 
+task.spawn(function(...)
+end)
+--@2 
+task.delay(612, function(...)
+end)
+--@1 
+local ScreenGui = Instance.new("ScreenGui")
+--@1 
+local Frame = Instance.new("Frame")
+--@1 
+Frame.Position = UDim2.new(0, 0, 0, 0)
+--@1 
+Frame.Size = UDim2.new(0, 182, 0, 259)
+--@1 
+Frame.Parent = ScreenGui
+--@1 
+local Path2D = Instance.new("Path2D")
+--@1 
+Path2D.Parent = Frame
+--@1 
+Path2D:SetControlPoints({ Path2DControlPoint.new(UDim2.new(0.3125, -4, 0.5, -7), UDim2.new(0, -5, 0, -2), UDim2.new(0, 0, 0, 0)), Path2DControlPoint.new(UDim2.new(0, 0, 0.5, -2), UDim2.new(-0.0625, -2, -0.125, 2), UDim2.new(0, 0, 0, 0)), Path2DControlPoint.new(UDim2.new(0.375, 2, 0.125, -1), UDim2.new(0, 1, 0, 6), UDim2.new(0.0625, 2, 0.125, 4)), Path2DControlPoint.new(UDim2.new(0, 2, 0.25, -8), UDim2.new(0, 0, 0, 0), UDim2.new(0, 0, 0, 0)), Path2DControlPoint.new(UDim2.new(0, 2, 0, -2), UDim2.new(0.0625, -4, 0.125, 3), UDim2.new(0, 5, 0, 6)), Path2DControlPoint.new(UDim2.new(0.5, 0, 0, 2), UDim2.new(0, 6, 0, -8), UDim2.new(0, -7, -0.125, -4)) })
+--@1 
+Path2D:GetLength()
+--@1 
+Path2D:GetPositionOnCurve(0.1428571492433548)
+--@1 
+Path2D:GetPositionOnCurve(0.1111111119389534)
+--@1 
+Path2D:GetPositionOnCurve(0.57142859697341919)
+--@1 
+Path2D:GetTangentOnCurve(0.54545456171035767)
+--@1 
+Path2D:GetTangentOnCurve(0.20000000298023224)
+--@1 
+Path2D:GetTangentOnCurve(0.40000000596046448)
+--@1 
+Path2D:GetTangentOnCurve(0.5)
+--@1 
+Path2D:GetPositionOnCurveArcLength(0.75)
+--@1 
+Path2D:GetPositionOnCurveArcLength(0.1428571492433548)
+--@1 
+Path2D:GetPositionOnCurveArcLength(0.066666670143604279)
+--@1 
+Path2D:GetTangentOnCurveArcLength(0.30769231915473938)
+--@1 
+Path2D:GetTangentOnCurveArcLength(0.083333335816860199)
+--@1 
+ScreenGui:Destroy()
+--@2 
+local connection = game.AncestryChanged:Connect(function(child, parent)
+end)
+--@1 
+connection:Disconnect()
+--@2 
+local connection2 = workspace.AncestryChanged:Connect(function(child2, parent2)
+end)
+--@1 
+connection2:Disconnect()
+--@1 
+Instance.new("Folder")
