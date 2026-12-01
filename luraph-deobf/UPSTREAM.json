@@ -1,0 +1,24 @@
+{
+  "tool": {
+    "repository": "https://github.com/QuocHoa789/kikiki.git",
+    "commit": "28b7dc4c995b344fd55ae1c5d07559d81d39b4e1",
+    "archive": "luraph-deobf-14.9-v3.zip",
+    "sha256": "d0d37195327f6c2028e1981dcb77f9ff60686f70861f8b2d05eb3967b34c7edc"
+  },
+  "runtime": {
+    "repository": "https://github.com/QuocHoa789/kikikiki.git",
+    "commit": "8bdf45249994ef9615ec9ce0512bcef8ab530d2f",
+    "archive": "luraphruntime.zip",
+    "sha256": "e44f9c3a0f1e24fc127525ab28136bbae5dc90808de0d6675a172f8295edd877",
+    "unmodified_files": [
+      "runtime/envlog.luau",
+      "runtime/datatypes.luau",
+      "runtime/unicode_data.luau",
+      "runtime/roblox_api.luau"
+    ],
+    "roblox_api_data": "luraph-v14.8-toolkit/runtime/roblox_api_data.luau",
+    "local_adapter": "runtime/capture14.luau"
+  },
+  "local_revision": "14.9-v5",
+  "notes": "Preserves pre-existing local improvements. Runtime reconstruction is observational; full SSA and complete source recovery are not implemented."
+}
