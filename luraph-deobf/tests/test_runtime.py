@@ -10,12 +10,42 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import build_runtime
 import parse_envlog
-from runtime_deobf import behavioral_source, run_runtime
+from runtime_deobf import behavioral_source, mapping_source, run_runtime
+from src.maker_capture import chunk_key
 from runtime_bridge import RuntimeSession, export_protos, merge_fetch, pending_constants
 from runtime_hooks import instrument
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_binary_source_and_carriage_returns_use_lossless_literals(self):
+        self.assertEqual(build_runtime.lua_bytes(b'\x80\xff\r\n'), '"\\128\\255\\013\\010"')
+        self.assertTrue(build_runtime.lua_bytes(b'print("ok")').startswith('[['))
+
+    def test_lift_source_prefers_proved_chunk_maker_over_wrapper_bootstrap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            chunk = directory / 'chunk.lua'
+            raw = b'local stage2 = 1'
+            chunk.write_bytes(raw)
+            manifest = {'main': {'dispatches': [{}]}, 'chunks': {
+                chunk_key(raw): {'dispatches': [{}], 'makers': [{}]}}}
+            source = directory / 'wrapper.lua'
+            selected = mapping_source(source, [chunk, chunk], manifest, directory)
+            self.assertEqual(selected.read_bytes(), raw)
+
+    def test_lift_source_does_not_guess_between_proved_chunks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            chunks, metadata = [], {}
+            for index in range(2):
+                raw = ('local stage2 = %d' % index).encode()
+                path = directory / ('chunk%d.lua' % index)
+                path.write_bytes(raw)
+                chunks.append(path)
+                metadata[chunk_key(raw)] = {'dispatches': [{}], 'makers': [{}]}
+            self.assertIsNone(mapping_source(directory / 'wrapper.lua', chunks,
+                                            {'main': {}, 'chunks': metadata}, directory))
+
     def test_polish_removes_internal_markers(self):
         result = behavioral_source({'header': '-- run status: finished', 'source': '--@1 2:4\nprint(1)\n'})
         self.assertNotIn('--@', result)
@@ -71,6 +101,9 @@ class AstAndLiveTests(unittest.TestCase):
             self.assertEqual(code, 0)
             report = json.loads(Path(directory, 'report.json').read_text())
             self.assertFalse(report['complete_source_recovery'])
+            self.assertTrue(report['stages']['ssa']['implemented'])
+            self.assertTrue(report['stages']['ssa']['generated'])
+            self.assertTrue(report['stages']['ssa']['verified'])
             self.assertEqual(report['constant_rounds'][0]['decoded'], 2)
             self.assertTrue(report['stages']['behavioral_source']['syntax_valid'])
             self.assertNotIn('--@', Path(directory, 'source.luau').read_text())

@@ -513,10 +513,10 @@ def run_dump(obf_path, outdir, workdir):
         return state, info[0], info[1], info[2], ptraces, protos
     return state, None, None, [], ptraces, protos
 
-def recover_opmap(obf_path, outdir, max_opcode=255):
+def recover_opmap(obf_path, outdir, max_opcode=255, dispatch_source=None, dispatch_body=None):
     """Parse the dispatch tree from the obfuscated file. Generic: detect the
     dispatch variable, opcode array and pc variable from the interpreter loop."""
-    data = open(obf_path, 'r', encoding='latin-1').read()
+    data = dispatch_source if dispatch_source is not None else open(obf_path, 'r', encoding='latin-1').read()
     loop_re = re.compile(
         r'(?:while\s+true\s+do|repeat)(?:[^;{]{0,120}?;)??\s*local\s+(\w+)\s*=\s*\(?\s*(\w+)\s*\[\s*(\w+)\s*\]\s*\)?\s*;')
     m = loop_re.search(data)
@@ -529,11 +529,11 @@ def recover_opmap(obf_path, outdir, max_opcode=255):
         re.escape(pc) + r'\s*(?:\+=|=\s*' + re.escape(pc) + r'\s*\+)\s*0?[bBxX0-9][\._0-9]*\s*;',
         data[start:])
     if inc:
-        end = start + inc.start() + len(inc.group(0))
+        end = start + inc.start()
     else:
         # fallback: end at the matching loop closer
         end = min(len(data), start + 200000)
-    disp = data[start:end]
+    disp = dispatch_body if dispatch_body is not None else data[start:end]
     toks = tokenize(disp)
     p = Parser(toks, dvar=opc)
     results = {}
@@ -543,8 +543,22 @@ def recover_opmap(obf_path, outdir, max_opcode=255):
     # a singleton leaf.
     p.parse_statements(results, 0, max(0, int(max_opcode)))
     opmap = {}
+    from specialize_dispatch import DispatchTree, recover_handlers
+    specialized = {}
     for k, v in results.items():
-        opmap[int(k)] = v
+        # A guard before a nested dispatch makes the range parser retain the
+        # complete compound leaf. Specialize its remaining opcode branches,
+        # preserving the guards and local scopes. Ordinary leaf handlers keep
+        # their existing representation and do not gain redundant scopes.
+        if v not in specialized:
+            try:
+                leaf_tokens = tokenize(v)
+                tree = DispatchTree(leaf_tokens)
+                specialized[v] = recover_handlers(leaf_tokens, opc, max(0, int(max_opcode))) if tree.has_opcode_branch(opc) else None
+            except ValueError:
+                specialized[v] = None
+        choices = specialized[v]
+        opmap[int(k)] = choices.get(int(k), v) if choices else v
     return opmap
 
 def main():

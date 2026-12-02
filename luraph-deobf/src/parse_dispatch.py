@@ -9,8 +9,9 @@ TOKEN_RE = re.compile(r'''
     (?P<ws>\s+)
   | (?P<hex>0[xX][0-9a-fA-F_]+)
   | (?P<bin>0[bB][01_]+)
-  | (?P<num>\d[\d_]*(?:\.\d[\d_]*)?)
+  | (?P<num>(?:\d[\d_]*(?:\.(?!\.)[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)
   | (?P<str>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')
+  | (?P<op3>\.\.\.)
   | (?P<op2>>=|<=|==|~=|//|\.\.)
   | (?P<id>[A-Za-z_][A-Za-z_0-9]*)
   | (?P<op>[-+*/%^#<>=(){}\[\];:,.])
@@ -43,7 +44,7 @@ def tokenize(text):
             elif n.lower().startswith('0b'):
                 toks.append(('num', int(n, 2)))
             else:
-                toks.append(('num', float(n)))
+                toks.append(('num', float(n) if any(c in n for c in '.eE') else int(n)))
         else:
             toks.append((kind, val))
     return toks
@@ -315,7 +316,8 @@ def classify_cond(toks, dvar='W'):
     """Returns ('then'|'else', op, num) for dispatch-variable conditions."""
     if not toks:
         return None
-    if len(toks) == 3 and toks[0] == ('id', dvar):
+    if (len(toks) == 3 and toks[0] == ('id', dvar)
+            and toks[2][0] == 'num' and toks[2][1] == int(toks[2][1])):
         op_tok = toks[1]
         op = op_tok[1] if op_tok[0] in ('op2', 'op') else None
         if op in ('>=', '<', '==', '~='):
@@ -323,7 +325,8 @@ def classify_cond(toks, dvar='W'):
     if toks[0] == ('kw', 'not'):
         inner = [t for t in toks if t not in (('op', '('), ('op', ')'))]
         if len(inner) == 4 and inner[1] == ('id', dvar) \
-                and inner[2][0] in ('op2', 'op'):
+                and inner[2][0] in ('op2', 'op') and inner[3][0] == 'num' \
+                and inner[3][1] == int(inner[3][1]):
             iop = inner[2][1]
             if iop == '<':
                 return ('else', '<', inner[3][1])

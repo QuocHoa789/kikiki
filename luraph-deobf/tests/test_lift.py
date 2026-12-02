@@ -1,4 +1,5 @@
 import json
+import hashlib
 import math
 from pathlib import Path
 import shutil
@@ -17,6 +18,29 @@ from roles import detect_roles
 def semantic(text):
     kind, spec = parse_template(text)
     return kind, spec, {"A": "a", "B": "b", "C": "c", "KA": "ka", "KB": "kb"}
+
+
+class CaptureSelectionTests(unittest.TestCase):
+    def test_legacy_dump_remains_supported(self):
+        dump = {'protos': {'1': {'ops': {'1': 0}}}}
+        self.assertEqual(lift.select_capture_protos(dump, b'source'), (dump['protos'], {}))
+
+    def test_bootstrap_and_foreign_makers_are_excluded(self):
+        digest = hashlib.sha256(b'actual source').hexdigest()
+        dump = {'protos': {'1': {}, '2': {}, '3': {}}, 'proto_metadata': {
+            '1': {'kind': 'maker', 'source_sha256': digest},
+            '2': {'kind': 'dispatch'},
+            '3': {'kind': 'maker', 'source_sha256': 'foreign'},
+        }}
+        selected, excluded = lift.select_capture_protos(dump, b'actual source')
+        self.assertEqual(selected, {'1': {}})
+        self.assertEqual(set(excluded), {'2', '3'})
+
+    def test_mismatched_source_is_rejected(self):
+        dump = {'protos': {'1': {}}, 'proto_metadata': {
+            '1': {'kind': 'maker', 'source_sha256': hashlib.sha256(b'actual').hexdigest()}}}
+        with self.assertRaisesRegex(ValueError, 'source SHA-256'):
+            lift.select_capture_protos(dump, b'wrong')
 
 
 class SemanticsTests(unittest.TestCase):
@@ -44,6 +68,17 @@ class SemanticsTests(unittest.TestCase):
         self.assertEqual(parse_template("s_x=A[n];V[s_x]=V[s_x](V[s_x+1]);s_top=s_x;")[0], "CALL")
         self.assertEqual(parse_template("s_x=A[n];V[s_x](V[s_x+1],V[s_x+2]);s_top=s_x-1;")[0], "CALL_DISCARD")
         self.assertEqual(parse_template("s_x=A[n];V[s_x]=V[s_x](V[s_x+2]);s_top=s_x;")[0], "UNKNOWN")
+
+    def test_numeric_loop_handlers_are_complete_matches(self):
+        prep = "s_K={[4]=s_h,[5]=s_K,[1]=s_q,[3]=s_g};s_D=A[n];s_g=V[s_D+2]+0;s_q=V[s_D+1]+0;s_h=V[s_D]-s_g;n=B[n];"
+        loop = "s_D=false;s_h+=s_g;ifs_g<=0thens_D=s_h>=s_q;elses_D=s_h<=s_q;end;ifnots_DthenelseV[A[n]+3]=s_h;n=B[n];end;"
+        self.assertEqual(parse_template(prep)[0], "FORPREP")
+        self.assertEqual(parse_template(loop)[0], "FORLOOP")
+        self.assertEqual(parse_template(prep + "return;")[0], "UNKNOWN")
+
+    def test_fixed_register_range_handlers(self):
+        self.assertEqual(parse_template("fors_d=A[n],B[n]doV[s_d]=nil;end;")[0], "LOADNIL_RANGE")
+        self.assertEqual(parse_template("fors_d=1,A[n]doV[s_d]=s_F[s_d];end;")[0], "COPYARGS")
 
 
     def test_no_partial_matches(self):
@@ -151,10 +186,36 @@ class EmissionTests(unittest.TestCase):
         self.assertEqual(lifter.lines, ['r1 = r2\nr0 = (r2)["method"]'])
 
 
-    def test_invalid_jump_is_reported(self):
-        lifter = self.make_lifter({"G": {"1": 1}, "a": {"1": 99}}, {1: "n=A[n];"})
+    def test_missing_jump_target_is_a_cfg_gap_not_unresolved_semantics(self):
+        arrays = {"G": {"1": 1}, "a": {"1": 99}}
+        lifter = self.make_lifter(arrays, {1: "n=A[n];"})
         lifter.step(1)
-        self.assertIn("absent from dump", lifter.unresolved[0]["reason"])
+        self.assertEqual(lifter.lines, ["goto L100"])
+        self.assertFalse(lifter.unresolved)
+        self.assertEqual(lifter.edges, [{"pc": 1, "kind": "JMP", "successors": [100]}])
+
+        with tempfile.TemporaryDirectory() as out:
+            reports = {}
+            lift.lift_proto(1, arrays, {1: semantic("n=A[n];")}, out, "G", reports=reports)
+            cfg = json.loads((Path(out) / "cfg_p1.json").read_text())
+            self.assertEqual(reports["1"]["unresolved"], 0)
+            self.assertFalse(cfg["complete"])
+            self.assertEqual(cfg["missing_edges"], [{"pc": 1, "target": 100}])
+
+    def test_missing_conditional_jump_targets_keep_both_cfg_gaps(self):
+        arrays = {"G": {"1": 1}, "a": {"1": 0}, "b": {"1": 99}, "ka": {"1": "key"}}
+        lifter = self.make_lifter(arrays, {1: "ifV[A[n]]==KA[n]thenn=B[n];end;"})
+        lifter.step(1)
+        self.assertFalse(lifter.unresolved)
+        self.assertEqual(lifter.edges[0]["successors"], [2, 100])
+
+        with tempfile.TemporaryDirectory() as out:
+            reports = {}
+            lift.lift_proto(1, arrays, {1: semantic("ifV[A[n]]==KA[n]thenn=B[n];end;")},
+                            out, "G", reports=reports)
+            cfg = json.loads((Path(out) / "cfg_p1.json").read_text())
+            self.assertEqual(cfg["missing_edges"], [{"pc": 1, "target": 2}, {"pc": 1, "target": 100}])
+            self.assertFalse(cfg["complete"])
 
     @unittest.skipUnless(shutil.which("luau"), "Luau CLI not installed")
     def test_emitted_side_effects_in_luau(self):

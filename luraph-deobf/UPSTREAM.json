@@ -19,6 +19,6 @@
     "roblox_api_data": "luraph-v14.8-toolkit/runtime/roblox_api_data.luau",
     "local_adapter": "runtime/capture14.luau"
   },
-  "local_revision": "14.9-v5",
+  "local_revision": "14.9-v13",
   "notes": "Preserves pre-existing local improvements. Runtime reconstruction is observational; full SSA and complete source recovery are not implemented."
 }

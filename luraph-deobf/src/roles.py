@@ -17,7 +17,7 @@ import re
 from collections import Counter
 from parse_dispatch import tokenize
 
-def detect_roles(data):
+def detect_roles(data, dispatch_body=None):
     m = re.search(
         r'(?:while\s+true\s+do|repeat)(?:[^;{]{0,120}?;)??\s*local\s+(\w+)\s*=\(?\s*(\w+)\s*\[\s*(\w+)\s*\]\s*\)?\s*;',
         data)
@@ -26,7 +26,7 @@ def detect_roles(data):
     opc, arr, pc = m.group(1), m.group(2), m.group(3)
     start = m.end()
     inc = re.search(re.escape(pc) + r'\s*(?:\+=|=\s*' + re.escape(pc) + r'\s*\+)', data[start:])
-    disp = data[start:start + (inc.start() if inc else 100000)]
+    disp = dispatch_body if dispatch_body is not None else data[start:start + (inc.start() if inc else 100000)]
     # Work on tokens: deleting whitespace can turn `else G[pc]` into the fake
     # array `elseG`, and scanning strings can invent roles from string data.
     tokens = tokenize(disp)

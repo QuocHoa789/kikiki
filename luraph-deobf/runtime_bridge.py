@@ -141,22 +141,54 @@ def scalar(value):
 
 
 def export_protos(graph, trace, outdir):
-    protos = {}
+    protos, metadata, closures = {}, {}, {}
     for pi, captured in graph.get("protos", {}).items():
         if not str(pi).isdigit():
             continue
         arrays = {}
         for name, reference in captured.items():
-            if name in ("self", "__seq"):
+            if name in ("self", "__seq", "__kind", "__maker", "__closures", "__source"):
                 continue
             if not isinstance(reference, dict) or "t" not in reference:
                 continue
             table = dereference(graph, reference)
             arrays[name] = {key: scalar(value) for key, value in table_values(table).items()}
         protos[str(pi)] = arrays
+        kind = scalar(captured.get('__kind'))
+        metadata[str(pi)] = {
+            'kind': kind if kind in ('maker', 'dispatch') else 'dispatch',
+            'prototype': captured.get('self'),
+            'maker': scalar(captured.get('__maker')),
+            'source_sha256': scalar(captured.get('__source')),
+        }
+        records = table_values(dereference(graph, captured.get('__closures')))
+        for reference in records.values():
+            record = table_values(dereference(graph, reference))
+            function = record.get('1')
+            if not isinstance(function, dict) or 'lf' not in function:
+                continue
+            if function.get('pf') != captured.get('self'):
+                raise ValueError('captured closure prototype identity disagrees with its maker')
+            closure = {'proto': str(pi), 'prototype': function['pf'],
+                       'upvalues': record.get('2'), 'upvalues_identified': record.get('3') is True}
+            key = str(function['lf'])
+            if key in closures and closures[key] != closure:
+                raise ValueError('one function identity has conflicting closure captures')
+            closures[key] = closure
     ptraces = {pi: [] for pi in protos}
     for pi, pc, _ in (trace or {}).get("entries", []):
         ptraces.setdefault(str(pi), []).append(pc)
-    result = {"protos": protos, "ptraces": ptraces}
+    for pi, info in metadata.items():
+        info['execution_observed'] = bool(ptraces.get(pi))
+    trace_complete = (bool(trace) and not trace.get('capture_truncated', False)
+                      and trace.get('total') == trace.get('captured') == len(trace.get('entries', [])))
+    capture_summary = {key: trace[key] for key in (
+        'closure_total', 'closure_captured', 'closure_limit', 'proto_dropped',
+        'prototype_limit', 'capture_truncated') if trace and key in trace}
+    result = {"protos": protos, "ptraces": ptraces,
+              "proto_metadata": metadata, "closures": closures, "capture_summary": capture_summary}
     Path(outdir, "protos.json").write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n")
+    identity_graph = {'reference_source': 'vm_dump.json', 'protos': metadata, 'trace_complete': trace_complete,
+                      'closures': closures, 'capture_summary': capture_summary, 'complete_source_recovery': False}
+    Path(outdir, 'closure_graph.json').write_text(json.dumps(identity_graph, indent=2, ensure_ascii=False) + '\n')
     return result

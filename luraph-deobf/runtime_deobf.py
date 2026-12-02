@@ -24,19 +24,33 @@ def behavioral_source(parsed):
 
 
 def mapping_source(source, chunks, manifest, out_dir):
-    if manifest.get("main", {}).get("dispatches"):
+    main = manifest.get('main', {})
+    if main.get('makers'):
         return source
+    candidates = {}
     for path in chunks:
         raw = path.read_bytes()
         h = 0
         for byte in raw:
             h = (h * 31 + byte) % 2147483648
-        info = manifest.get("chunks", {}).get(f"{len(raw)}_{h}")
+        key = f'{len(raw)}_{h}'
+        info = manifest.get("chunks", {}).get(key)
         if info and info["dispatches"]:
-            target = out_dir / "stage2.original.lua"
-            target.write_bytes(raw)
-            return target
-    return None
+            candidates[key] = (raw, bool(info.get('makers')))
+    proved = [raw for raw, maker in candidates.values() if maker]
+    if len(proved) > 1:
+        return None
+    if proved:
+        raw = proved[0]
+    elif main.get('dispatches'):
+        return source
+    elif candidates:
+        raw = next(iter(candidates.values()))[0]
+    else:
+        return None
+    target = out_dir / 'stage2.original.lua'
+    target.write_bytes(raw)
+    return target
 
 
 def fallback_capture(source, out_dir, luau, timeout, bytecode=None):
@@ -63,14 +77,21 @@ def fallback_capture(source, out_dir, luau, timeout, bytecode=None):
 
 
 def run_runtime(source, out_dir, luau=None, timeout=60, max_stmts=300000,
-                time_budget=20, ast_tool=None, live=True, constant_rounds=2):
+                time_budget=20, ast_tool=None, live=True, constant_rounds=2,
+                capture_makers='auto', bytecode_path=None, prototype_limit=128,
+                closure_limit=512, trace_limit=20000):
     source = Path(source).resolve()
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
+    bytecode_path = Path(bytecode_path).resolve() if bytecode_path is not None else None
     luau = luau or shutil.which("luau")
     report = {"source": str(source), "mode": "live-repl" if live else "one-shot",
               "status": "not-started", "complete_source_recovery": False,
-              "stages": {}, "constant_rounds": [], "warnings": []}
+               "stages": {}, "constant_rounds": [], "warnings": []}
+    report['input_scope'] = 'extracted-loader-with-external-buffer' if bytecode_path is not None else 'source-file'
+    report['stages']['ssa'] = {'implemented': True, 'generated': False,
+                               'scope': 'register analysis over captured instructions and proven CFG edges',
+                               'complete_source_recovery': False}
     logs, parsed, manifest, graph, exports = [], None, {}, {}, None
     status_code = 2
     session = None
@@ -80,12 +101,19 @@ def run_runtime(source, out_dir, luau=None, timeout=60, max_stmts=300000,
             raise RuntimeError("luau CLI not found; install Luau or pass --luau PATH")
         if min(timeout, max_stmts, time_budget) <= 0 or constant_rounds < 0:
             raise ValueError("budgets must be positive and constant rounds nonnegative")
+        if capture_makers not in ('auto', 'on', 'off'):
+            raise ValueError('capture_makers must be auto, on, or off')
+        if prototype_limit < 1 or closure_limit < 0 or trace_limit < 0:
+            raise ValueError('prototype limit must be positive; closure and trace limits must be nonnegative')
         chunks = list(out_dir.parent.glob("*.out*.bin"))
         combined = out_dir / "combined.luau"
         for attempt in range(2):
             cfg = ["max_stmts=%d" % int(max_stmts), "time_budget=%s" % min(time_budget, timeout),
-                   "heartbeat=2", "serve=%s" % ("true" if live else "false")]
-            manifest = build_runtime.build(source, combined, cfg, ast_tool=ast_tool, chunk_paths=chunks)
+                   "heartbeat=2", "serve=%s" % ("true" if live else "false"),
+                   'capture_makers=' + capture_makers, 'prototype_limit=%d' % prototype_limit,
+                   'closure_limit=%d' % closure_limit, 'trace_limit=%d' % trace_limit]
+            manifest = build_runtime.build(source, combined, cfg, ast_tool=ast_tool, chunk_paths=chunks,
+                                           bytecode_path=bytecode_path)
             report["stages"]["ast_hooks"] = manifest
             checked = subprocess.run([ast_tool or shutil.which('luau-ast'), str(combined)],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30)
@@ -162,7 +190,13 @@ def run_runtime(source, out_dir, luau=None, timeout=60, max_stmts=300000,
         if graph:
             (out_dir / "vm_dump.json").write_text(json.dumps(graph, ensure_ascii=False) + "\n")
             exports = export_protos(graph, parsed["metadata"].get("LPH_TRACE"), out_dir)
-            report["stages"]["vm_capture"] = {"protos": len(exports["protos"])}
+            report["stages"]["vm_capture"] = {
+                "protos": len(exports["protos"]), "closures": len(exports['closures']),
+                "capture_summary": exports['capture_summary'],
+                "maker_protos": sum(info['kind'] == 'maker' for info in exports['proto_metadata'].values()),
+                "identity_graph": "closure_graph.json"}
+            if exports['capture_summary'].get('capture_truncated'):
+                report['warnings'].append('VM capture reached its prototype/closure budget; retained records are partial')
         trace = parsed["metadata"].get("LPH_TRACE")
         if trace:
             (out_dir / "vm_trace.json").write_text(json.dumps(trace) + "\n")
@@ -184,8 +218,8 @@ def run_runtime(source, out_dir, luau=None, timeout=60, max_stmts=300000,
         remaining = timeout - (time.monotonic() - started)
         if (not exports or not exports["protos"]) and lift_source and remaining > 1:
             dump_dir = out_dir / "fallback-vm"
-            bytecode = None
-            if lift_source != source:
+            bytecode = bytecode_path
+            if bytecode is None and lift_source != source:
                 candidates = []
                 for path in chunks:
                     if path.suffix != '.bin':
@@ -204,16 +238,34 @@ def run_runtime(source, out_dir, luau=None, timeout=60, max_stmts=300000,
         if exports and exports["protos"]:
             if lift_source:
                 lifted = out_dir / "lifted"
-                result = subprocess.run([sys.executable, str(ROOT / "src/lift.py"), str(lift_source), str(dump_dir), str(lifted)],
+                lift_command = [sys.executable, str(ROOT / "src/lift.py"), str(lift_source), str(dump_dir), str(lifted)]
+                if ast_tool:
+                    lift_command.extend(['--luau-ast', str(ast_tool)])
+                result = subprocess.run(lift_command,
                                         capture_output=True, text=True, timeout=max(1, timeout - (time.monotonic() - started)))
                 (out_dir / "lift.log").write_text(result.stdout + result.stderr)
                 if result.returncode == 0:
                     info = json.loads((lifted / "lift_report.json").read_text())
                     report["stages"]["vm_lift"] = {"unresolved": info["unresolved"], "report": "lifted/lift_report.json"}
                     report["stages"]["cfg"] = {"path": "lifted/cfg_pN.json", "policy": "unknown handlers are explicit control-flow barriers"}
+                    report['stages']['contextual_handlers'] = info.get('contextual', {'generated': False})
+                    report['stages']['guarded_control_flow'] = {
+                        'scope': 'captured instruction-array snapshot; dynamic state guards retain both paths',
+                        'recovered_instructions': sum(proto.get('contextual_flow_recovered', 0) for proto in info['protos'].values()),
+                        'complete_source_recovery': False}
+                    summaries = [proto['ssa'] for proto in info['protos'].values()]
+                    report['stages']['ssa'].update(
+                        generated=bool(summaries), path='lifted/ssa_pN.json',
+                        verified=info['ssa_verified'], protos=len(summaries),
+                        instructions=sum(item['instructions'] for item in summaries),
+                        phis=sum(item['phis'] for item in summaries),
+                        opaque_instructions=sum(item['opaque_instructions'] for item in summaries),
+                        stack_barriers=sum(item['stack_barriers'] for item in summaries),
+                        control_flow_complete=bool(summaries) and all(item['control_flow_complete'] for item in summaries),
+                        register_effects_complete=bool(summaries) and all(item['register_effects_complete'] for item in summaries))
                 else:
                     report["warnings"].append("VM lifting failed; inspect lift.log")
-        report["stages"]["ssa"] = {"implemented": False, "reason": "full register/closure semantics are still incomplete"}
+                    status_code = 2
     except (TimeoutError, subprocess.TimeoutExpired) as exc:
         report["status"] = "timeout"
         report["warnings"].append(str(exc))
@@ -243,6 +295,14 @@ if __name__ == "__main__":
     parser.add_argument("--luau-ast")
     parser.add_argument("--one-shot", action="store_true")
     parser.add_argument("--constant-rounds", type=int, default=2)
+    parser.add_argument('--capture-makers', choices=('auto', 'on', 'off'), default='auto')
+    parser.add_argument('--bytecode', help='bind an extracted compression-loader buffer and call its returned entrypoint')
+    parser.add_argument('--max-protos', type=int, default=128)
+    parser.add_argument('--max-closures', type=int, default=512)
+    parser.add_argument('--trace-limit', type=int, default=20000)
     args = parser.parse_args()
     sys.exit(run_runtime(args.source, args.outdir, args.luau, args.timeout,
-                         ast_tool=args.luau_ast, live=not args.one_shot, constant_rounds=args.constant_rounds))
+                         ast_tool=args.luau_ast, live=not args.one_shot, constant_rounds=args.constant_rounds,
+                         capture_makers=args.capture_makers, bytecode_path=args.bytecode,
+                         prototype_limit=args.max_protos, closure_limit=args.max_closures,
+                         trace_limit=args.trace_limit))

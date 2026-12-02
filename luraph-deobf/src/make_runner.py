@@ -7,8 +7,33 @@ buffer read/write the VM performs is logged in order. Run with: luau runner.luau
 """
 import re, sys, os
 
+
+def replace_buffer_library(source):
+    """Replace library identifiers while leaving literal/comment bytes intact."""
+    lexer = re.compile(
+        r'(?P<longcomment>--\[(?P<ceq>=*)\[.*?\](?P=ceq)\])'
+        r'|(?P<comment>--[^\r\n]*)'
+        r'|(?P<longstring>\[(?P<seq>=*)\[.*?\](?P=seq)\])'
+        r'''|(?P<string>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')'''
+        r'|(?P<identifier>[A-Za-z_]\w*)', re.S)
+    pieces, end, count = [], 0, 0
+    for match in lexer.finditer(source):
+        if match.lastgroup != 'identifier' or match[0] != 'buffer':
+            continue
+        previous = source[:match.start()].rstrip()
+        if previous.endswith(('.', ':')):
+            continue
+        pieces.extend((source[end:match.start()], 'BUFLOG'))
+        end = match.end()
+        count += 1
+    pieces.append(source[end:])
+    return ''.join(pieces), count
+
 PRELUDE = r'''
 -- ===== Luraph deobf instrumentation prelude =====
+local __rawprint = print
+local __capture_stdout = false
+local __printed, __prints_comparable = {}, true
 unpack = unpack or table.unpack
 -- force-replace getfenv: Luau CLI has a builtin that returns the real env
 getfenv = function() return __FAKEENV end
@@ -56,6 +81,7 @@ __NPROTO = 0
 __PROTOMAP = setmetatable({}, {__mode = "k"})
 __PROTDATA = {}
 __TRACEBY = {}
+__EVENTS = {}
 __PROTOCONST = {}
 __PROTOREGS = {}
 
@@ -148,9 +174,27 @@ local function __ser(v, depth, seen)
     end
 end
 
+-- Record scalar program output separately from instrumentation output.
+print = function(...)
+    if __capture_stdout then
+        local parts = {tostring(select('#', ...))}
+        for i = 1, select('#', ...) do
+            local value = select(i, ...)
+            local kind = type(value)
+            if kind ~= 'nil' and kind ~= 'string' and kind ~= 'number' and kind ~= 'boolean' then
+                __prints_comparable = false
+                value = '<' .. kind .. '>'
+            end
+            parts[#parts + 1] = __ser(value, 0, {})
+        end
+        __printed[#__printed + 1] = table.concat(parts, '\t')
+    end
+    return __rawprint(...)
+end
+
 __DUMP = function(state)
     __OUT = {}
-    print("=== STATE BEGIN ===")
+    __rawprint("=== STATE BEGIN ===")
     for key, arr in pairs(state) do
         __OUT[#__OUT + 1] = "##ARR " .. tostring(key)
         if type(arr) == 'table' then
@@ -169,37 +213,47 @@ __DUMP = function(state)
         acc[#acc + 1] = line
         size += #line + 1
         if size > 500000 then
-            print(table.concat(acc, "\n"))
+            __rawprint(table.concat(acc, "\n"))
             acc = {}
             size = 0
         end
     end
-    if #acc > 0 then print(table.concat(acc, "\n")) end
-    print("=== STATE END ===")
+    if #acc > 0 then __rawprint(table.concat(acc, "\n")) end
+    __rawprint("=== STATE END ===")
 end
 -- ===== end prelude =====
 '''
 
-def build_runner(path, out, wrap=True, bytecode_path=None):
+def build_runner(path, out, wrap=True, bytecode_path=None, capture_arrays=None, dispatch_offset=None):
     with open(path, "r", encoding="latin-1") as stream:
         src = stream.read()
     # Replace the buffer library reference(s). Only bare `buffer` identifiers.
-    n = len(re.findall(r'\bbuffer\b', src))
-    src = re.sub(r'\bbuffer\b', 'BUFLOG', src)
+    src, n = replace_buffer_library(src)
     print(f"{path}: replaced {n} buffer refs")
+    m = None
     if wrap:
         # Inject the VM-state dump right before the interpreter loop.
         # Generic: find "while true do local OPC=(ARR[PC]);" or
         # "repeat ... local OPC=(ARR[PC]);"
         loop_re = re.compile(
             r'(?:while\s+true\s+do|repeat)(?:[^;{]{0,120}?;)??\s*local\s+(\w+)\s*=\s*\(?\s*(\w+)\s*\[\s*(\w+)\s*\]\s*\)?\s*;')
-        m = loop_re.search(src)
+        # Bare buffer -> BUFLOG replacement preserves byte lengths, and this
+        # latin-1 source view keeps each source byte at its original offset.
+        # Native export uses this to identify the selected primary dispatch
+        # rather than accidentally tracing an earlier bootstrap interpreter.
+        m = loop_re.match(src, dispatch_offset) if dispatch_offset is not None else loop_re.search(src)
+        if dispatch_offset is not None and not m:
+            raise ValueError('selected interpreter dispatch marker not found at source offset %d' % dispatch_offset)
         if m:
             opc, arr, pc = m.group(1), m.group(2), m.group(3)
             # Collect identifiers X referenced as X[pc] in the dispatch region
             tail = src[m.start():]
             ids = set(re.findall(r'\b([A-Za-z_]\w*)\s*\[\s*' + re.escape(pc) + r'\s*\]', tail))
             ids.discard(arr)
+            if capture_arrays is not None:
+                if any(not re.fullmatch(r'[A-Za-z_]\w*', name) for name in capture_arrays):
+                    raise ValueError('invalid explicit capture-array identifier')
+                ids = set(capture_arrays) - {arr}
             parts = [f"{arr}={arr}", f"{pc}={pc}"]
             parts += [f"{i}={i}" for i in sorted(ids)]
             hook = "__DUMP({" + ",".join(parts) + "});\n"
@@ -231,7 +285,9 @@ def build_runner(path, out, wrap=True, bytecode_path=None):
                 f"local __pi = __PROTOMAP[{arr}];\n"
                 f"local __tl = __TRACEBY[__pi]; "
                 f"if not __tl then __tl = {{}}; __TRACEBY[__pi] = __tl end\n"
-                f"__tl[#__tl + 1] = {pc};\n")
+                 f"__tl[#__tl + 1] = {pc};\n")
+            trace_hook += (f"__EVENTS[#__EVENTS + 1] = tostring(__pi) .. ':' .. "
+                           f"tostring({pc}) .. ':' .. tostring({opc});\n")
             if regstack:
                 # capture this proto's constant table whenever register [2]
                 # holds a table (it is created by the runtime bootstrap)
@@ -256,13 +312,30 @@ def build_runner(path, out, wrap=True, bytecode_path=None):
             literal = '"' + ''.join('\\%03d' % byte for byte in data) + '"'
             input_prefix = 'local __LPH_INPUT = buffer.fromstring(' + literal + ')\n'
             input_argument = ', __LPH_INPUT'
-        src = (input_prefix + "local __ok, __err = xpcall(function(...)\n" + src +
+            # A compression wrapper evaluates F(buffer), then calls the entry
+            # function it returns: (function() return F(buffer) end)()(...).
+            # Merely loading the stage-2 chunk can succeed without ever running
+            # the interpreter, leaving an apparently successful empty dump.
+            src = ("local __LPH_ENTRY = (function(...)\n" + src +
+                   "\nend)(...)\n"
+                   "if type(__LPH_ENTRY) == 'function' then return __LPH_ENTRY() end\n"
+                   "return __LPH_ENTRY\n")
+        src = (input_prefix + "__capture_stdout = true\nlocal __results = table.pack(xpcall(function(...)\n" + src +
                "\nend, function(e)\n"
+               "    __capture_stdout = false\n"
                "    print('=== ERROR ===')\n"
                "    print(debug.traceback(e, 2))\n"
                "    return e\n"
-               "end" + input_argument + ")\n"
+               "end" + input_argument + "))\n"
+               "__capture_stdout = false\n"
+               "local __ok, __err = __results[1], __results[2]\n"
                "print('=== DONE ok=' .. tostring(__ok) .. ' ===')\n"
+               "print('=== RESULTS ' .. (__results.n - 1) .. ' ===')\n"
+               "for i = 2, __results.n do print(__ser(__results[i], 0, {})) end\n"
+               "print('=== EVENTS ' .. #__EVENTS .. ' ===')\n"
+               "print(table.concat(__EVENTS, ' '))\n"
+               "print('=== OUTPUTS ' .. #__printed .. ' comparable=' .. tostring(__prints_comparable) .. ' ===')\n"
+               "for _, line in ipairs(__printed) do print(line) end\n"
                "-- dump execution trace + captured register [2] (constant table)\n"
                "local __t = {}\n"
                "for i, v in ipairs(__TRACE) do __t[#__t + 1] = tostring(v) end\n"

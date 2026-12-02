@@ -50,7 +50,18 @@ def local_name(expr):
     return None
 
 
-def instrument(source, ast_tool=None):
+def decode_ast(output):
+    """Read parser JSON without treating arbitrary Lua string bytes as UTF-8.
+
+    luau-ast emits the decoded contents of string literals directly, including
+    bytes >= 128. Surrogate escapes preserve those bytes without changing the
+    source locations or confusing them with valid Unicode text.
+    """
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
+    return json.loads(output.decode('utf-8', 'surrogateescape'))
+
+
+def instrument(source, ast_tool=None, capture_makers=False):
     """Return instrumented bytes and an auditable hook manifest.
 
     Native locations use byte columns, so edits are applied to bytes, backwards.
@@ -68,14 +79,31 @@ def instrument(source, ast_tool=None):
     if result.returncode:
         raise ValueError("Luau AST parse failed: " + result.stderr.decode("utf-8", "replace")[:1500])
     # Deep dispatch trees are legal Luau and can exceed Python's JSON depth.
-    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
-    tree = json.loads(result.stdout)
+    tree = decode_ast(result.stdout)
     root = tree.get("root")
     if not root:
         raise ValueError("Luau parser returned no AST root")
     offset = positions(source)
     edits = defaultdict(list)
     loops, dispatches = 0, []
+    if capture_makers not in (False, True, 'auto'):
+        raise ValueError('capture_makers must be false, true, or auto')
+    makers = []
+    maker_status = {'mode': 'auto' if capture_makers == 'auto' else 'on' if capture_makers else 'off',
+                    'status': 'disabled'}
+    if capture_makers:
+        from src.maker_capture import capture_edits
+        try:
+            maker_edits, makers = capture_edits(source, root)
+        except ValueError as exc:
+            if capture_makers != 'auto':
+                raise
+            maker_edits = []
+            maker_status.update(status='dispatch-fallback', reason=str(exc))
+        else:
+            maker_status['status'] = 'enabled'
+        for position, code in maker_edits:
+            edits[position].append(code)
     for node in walk(root):
         if node.get("type") not in LOOPS:
             continue
@@ -127,4 +155,8 @@ def instrument(source, ast_tool=None):
             break
     for position in sorted(edits, reverse=True):
         source = source[:position] + "".join(edits[position]).encode() + source[position:]
-    return source, {"parser": str(ast_tool), "loop_guards": loops, "dispatches": dispatches}
+    manifest = {"parser": str(ast_tool), "loop_guards": loops, "dispatches": dispatches}
+    if capture_makers:
+        manifest['makers'] = makers
+    manifest['maker_capture'] = maker_status
+    return source, manifest
