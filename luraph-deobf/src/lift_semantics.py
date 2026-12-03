@@ -7,14 +7,16 @@ import math
 import re
 
 from parse_dispatch import tokenize
-from structured_handlers import parse_structured
+from structured_handlers import parse_guarded_prefix, parse_structured
 
 
-def abstract_handler(text, roles):
-    """Rename identifiers simultaneously, without touching strings or fields.
+def _abstract_parts(text, roles):
+    """Rename handler tokens and return them separately with their pmap.
 
-    Scratch identifiers have their own namespace, so an original local named
-    A, C, E, or V cannot masquerade as an operand, helper, environment, or stack.
+    Keeping the tokens separate lets callers choose compact text for pattern
+    matching or whitespace-separated text for opaque rendering.  The latter
+    matters because compacting ``while s_x`` into ``whiles_x`` would silently
+    turn a keyword and a local into one unrelated identifier.
     """
     tokens = tokenize(text)
     names = {}
@@ -52,7 +54,27 @@ def abstract_handler(text, roles):
         elif kind == "num" and value == int(value):
             value = str(int(value))
         parts.append(str(value))
+    return parts, pmap
+
+
+def abstract_handler(text, roles):
+    """Rename identifiers simultaneously, without touching strings or fields.
+
+    Scratch identifiers have their own namespace, so an original local named
+    A, C, E, or V cannot masquerade as an operand, helper, environment, or stack.
+    """
+    parts, pmap = _abstract_parts(text, roles)
     return "".join(parts), pmap
+
+
+def abstract_handler_spaced(text, roles):
+    """Rename identifiers but keep adjacent tokens from merging.
+
+    Used for context-preserving rendering, where keyword/local boundaries must
+    survive.  String contents are single tokens and remain unchanged.
+    """
+    parts, pmap = _abstract_parts(text, roles)
+    return " ".join(parts), pmap
 
 
 def unwrap(text):
@@ -102,6 +124,19 @@ def parse_template(text, roles=None):
             return "UNKNOWN", {}
     if delimiters:
         return "UNKNOWN", {}
+    # Inspect the raw handler before the parenthesis normalizer rewrites
+    # dispatch-local expressions.  The shared-state prologue is matched
+    # against the exact source spelling captured from the VM.
+    peeled = parse_guarded_prefix(text) if roles else None
+    if peeled:
+        name, bindings, rest = peeled
+        inner_kind, inner_spec = parse_template(rest, roles)
+        if inner_kind != "UNKNOWN":
+            return "GUARDED", {"guards": [{"rule": name, "bindings": bindings}],
+                               "inner": (inner_kind, inner_spec)}
+        if parse_guarded_body(rest):
+            return "GUARDED_RAW", {"guard": {"rule": name, "bindings": bindings},
+                                    "body": rest}
     # Parentheses around atomic references never change their meaning.
     atom = r"(?:V\[[A-F]\[n\]\]|[A-F]\[n\]|K[A-Z]\[n\]|s_\w+|V|ENV|nil|true|false)"
     t = text
@@ -230,9 +265,74 @@ def parse_template(text, roles=None):
         return ("CALL_RANGE_RET" if m[5] else "CALL_RANGE_VOID"), {
             "dst": m[2], "count": m[4], "temp": m[1], "top_temp": m[3], "helper": m[6], "helper_index": m[7]}
 
+    jump = parse_guarded_jump(t)
+    if jump:
+        return jump
+
+    # The compression variant prefixes most handlers with the same proven
+    # dispatch-state guard.  Peel that exact prefix and parse the remainder;
+    # if the remainder is not proven, keep the whole handler unresolved rather
+    # than emitting half of it.
     # Shared scratch-state handlers, closures, varargs, loops, and returns need
     # their own proven lowering. Report them rather than matching an inner op.
     return "UNKNOWN", {}
+
+
+_JUMP_BODY = re.compile(r"(?:s_\w+|\d+|and|or|not|while|do|end|nil|true|false|"
+                        r"[][().,;+\-*/%^<>=~ ])+")
+
+
+def parse_guarded_jump(text):
+    """Match ``if <scratch test> then <scratch-only body> else pc=target end``.
+
+    This is the common shared-state conditional jump.  The body may contain a
+    constant-condition ``while`` loop, but no call, return, break or goto, so
+    it cannot hide flow the listing would drop.
+    """
+    match = re.fullmatch(
+        r"if(?P<cond>s_\w+(?:\[(?:[A-F]\[n\]|K[A-Z]\[n\]|s_\w+|\d+)\])?"
+        r"[=~]=s_\w+(?:\[(?:[A-F]\[n\]|K[A-Z]\[n\]|s_\w+|\d+)\])?)"
+        r"then(?P<body>.+?)elsen=\(?(?P<tgt>[A-F])\[n\]\);?end;", text)
+    if not match:
+        return None
+    body = match["body"]
+    if re.search(r"return|break|continue|goto|function|ENV|\bV\b", body):
+        return None
+    if not _JUMP_BODY.fullmatch(body):
+        return None
+    # A word immediately followed by "(" is a call; none are allowed here.
+    if re.search(r"[A-Za-z_]\w*\s*\(", body):
+        return None
+    return "GUARDED_JUMP", {"cond": match["cond"], "body": body, "tgt": match["tgt"]}
+
+
+def parse_guarded_body(text):
+    """Validate a guarded body for context-preserving rendering.
+
+    This is deliberately not an opcode semantic matcher.  It only accepts a
+    tokenizable body whose brackets and parentheses balance; block keywords
+    are not reinterpreted.  The body remains opaque to SSA and is emitted with
+    VM-context references, so no inner operation is silently reinterpreted as
+    a register instruction.
+    """
+    try:
+        tokens = tokenize(text)
+    except (TypeError, ValueError):
+        return False
+    if not tokens:
+        return False
+    stack = []
+    pairs = {")": "(", "]": "[", "}": "{",
+    }
+    for kind, value in tokens:
+        if not isinstance(value, str):
+            continue
+        if value in "([{":
+            stack.append(value)
+        elif value in pairs:
+            if not stack or stack.pop() != pairs[value]:
+                return False
+    return not stack
 
 
 def parse_numeric_loop(text):

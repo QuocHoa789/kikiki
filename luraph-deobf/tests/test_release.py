@@ -27,7 +27,10 @@ class ReleaseTests(unittest.TestCase):
                              'src/guarded_flow.py', 'tests/test_guarded_flow.py',
                              'src/native_export.py', 'runtime_hooks.py', 'tests/test_native_cli.py',
                              'tests/fixtures/native_vm.luau', 'runtime/capture14.luau',
-                             'tests/fixtures/capture_vm.luau', 'VERSION'):
+                              'tests/fixtures/capture_vm.luau', 'VERSION',
+                              'clean_export.py', 'tests/test_clean_export.py',
+                              'tools/collect_samples.py', 'tools/validate_samples.py',
+                              'tools/publish_release.py', 'tests/test_publish_release.py'):
                     self.assertIn(path, manifest)
                 self.assertFalse(any('__pycache__' in name or 'validation-v' in name or '/samples/' in name
                                      for name in archive.namelist()))

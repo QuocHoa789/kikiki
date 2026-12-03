@@ -202,6 +202,30 @@ rule("guarded_stack_reference", "VM_GUARDED_STACK_REF",
      GUARDED_STATE_WRITE_PREFIX + "@alias=V;",
      GUARDED_STATE_WRITE_OUTPUT + "@alias = vm_stack;", references=("alias",))
 
+rule("guarded_table_read", "VM_GUARDED_GETTABLE", """
+if@state[5]==@state[32]thenifnot(-139+59%111)thenelse
+  @state[1],@state[43]=228,-(78<110);end;
+  ifnot(@flag)thenelse @state[44]=(52<=131)-@state[39];
+    @state[44]=-@state[51];end;
+end;
+if@state[46]==@state[1]thenelse
+  V[@dst[n]]=(V[@table[n]][V[@key[n]]]);
+end;
+""", """
+if @state[5] == @state[32] then
+  if not (-139 + 59 % 111) then else
+    (@state)[1], @state[43] = 228, -(78 < 110);
+  end;
+  if not (@flag) then else
+    @state[44] = (52 <= 131) - @state[39];
+    @state[44] = -@state[51];
+  end;
+end;
+if @state[46] == @state[1] then else
+  vm_stack[@dst] = (vm_stack[@table][vm_stack[@key]]);
+end;
+""", operands=("dst", "table", "key"))
+
 rule("upvalue_settable", "VM_UPVALUE_SETTABLE", """
 @cell=@upvalues[@index[n]]; (@cell[1][@cell[3]])[V[@key[n]]]=V[@value[n]];
 """, """
@@ -254,6 +278,75 @@ vm_stack[@base](@helpers[27](@top, @base + 1, vm_stack));
 @top = @base - 1;
 """, operands=("dst",))
 
+rule("vararg_call_adjusted_void", "VM_CALL_VAR_VOID", """
+@base=@dst[n]; @top=(@base+@count[n]-1);
+(V[@base])(@helper[27](V,@top,@base+1)); @top=@base-1;
+""", """
+@base = @dst;
+@top = @base + @count - 1;
+vm_stack[@base](@helper[27](vm_stack, @top, @base + 1));
+@top = @base - 1;
+""", operands=("dst", "count"))
+
+
+GUARDS = {}
+
+
+def guard(name, pattern, output, operands=(), constants=(), references=(), literals=()):
+    """Compile a *prefix* guard that can be peeled before the real operation.
+
+    Guards are emitted verbatim, so the shared dispatch state keeps the same
+    order of reads and writes.  They are only peeled when the remainder has a
+    proven lowering; an unparsed remainder is never partially accepted.
+    """
+    fields, parts = {}, []
+    placeholders = sorted(set(re.findall(r"@(\w+)", output)), key=lambda value: (-len(value), value))
+    placeholder = r"(@(?:" + "|".join(placeholders) + r"))"
+    for part in re.split(placeholder, re.sub(r"\s+", "", pattern)):
+        if not part.startswith("@"):
+            if "@" in part:
+                raise ValueError("unbound guard placeholder in %s: %s" % (name, part))
+            parts.append(re.escape(part))
+            continue
+        field = part[1:]
+        if field in fields:
+            parts.append("(?P=%s)" % field)
+        else:
+            atom = (r"\d+" if field in literals else r"[A-F]" if field in operands else
+                    r"K[A-Z]" if field in constants or field in references else r"s_\w+")
+            parts.append("(?P<%s>%s)" % (field, atom))
+            fields[field] = atom
+    GUARDS[name] = {"pattern": re.compile("".join(parts)), "output": output.strip(),
+                    "operands": set(operands), "constants": set(constants),
+                    "references": set(references), "literals": set(literals)}
+
+
+# The compression variant wraps most handlers in the same dispatch-state guard.
+# Both spellings of the table read appear in real captures; they are equivalent.
+GUARD_PROLOGUE_OUTPUT = """
+if @state[27] == @state[15] then
+  if true then @state[44], @state[36] = @state[49], (@state[43]); end;
+  @state[39], @state[51] = -(227 - 39), @state[5];
+end;
+"""
+guard("state_guard_prologue_a", """
+if@state[27]==@state[15]thenifnthen (@state)[44],@state[36]=@state[49],(@state)[43];end;
+(@state)[39],@state[51]=-(227-39),@state[5];end;
+""", GUARD_PROLOGUE_OUTPUT)
+guard("state_guard_prologue_b", """
+if@state[27]==@state[15]thenifnthen (@state)[44],@state[36]=@state[49],(@state[43]);end;
+(@state)[39],@state[51]=-(227-39),@state[5];end;
+""", GUARD_PROLOGUE_OUTPUT)
+
+
+def parse_guarded_prefix(text):
+    """Return (guard name, bindings, remainder) for a leading proven guard."""
+    for name, item in GUARDS.items():
+        match = item["pattern"].match(text)
+        if match:
+            return name, match.groupdict(), text[match.end():]
+    return None
+
 
 def parse_structured(text):
     for name, item in RULES.items():
@@ -263,8 +356,7 @@ def parse_structured(text):
     return None
 
 
-def render_structured(spec, resolve):
-    item = RULES[spec["rule"]]
+def render_template(item, bindings, resolve):
     def replace(match):
         field = match[0][1:]
         category = ("literal" if field in item["literals"] else
@@ -273,5 +365,15 @@ def render_structured(spec, resolve):
                     "array" if field == "array" else
                     "target" if field == "target" else
                     "operand" if field in item["operands"] else "scratch")
-        return resolve(category, spec["bindings"][field])
+        return resolve(category, bindings[field])
     return re.sub(r"@\w+", replace, item["output"])
+
+
+def render_guard(spec, resolve):
+    item = GUARDS[spec["rule"]]
+    return render_template(item, spec["bindings"], resolve)
+
+
+def render_structured(spec, resolve):
+    item = RULES[spec["rule"]]
+    return render_template(item, spec["bindings"], resolve)

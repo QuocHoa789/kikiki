@@ -7,7 +7,7 @@
   },
   "runtime": {
     "repository": "https://github.com/QuocHoa789/kikikiki.git",
-    "commit": "8bdf45249994ef9615ec9ce0512bcef8ab530d2f",
+    "commit": "a4515263ca78f0c7a188a5735a5af4150de009ef",
     "archive": "luraphruntime.zip",
     "sha256": "e44f9c3a0f1e24fc127525ab28136bbae5dc90808de0d6675a172f8295edd877",
     "unmodified_files": [
@@ -19,6 +19,23 @@
     "roblox_api_data": "luraph-v14.8-toolkit/runtime/roblox_api_data.luau",
     "local_adapter": "runtime/capture14.luau"
   },
-  "local_revision": "14.9-v13",
-  "notes": "Preserves pre-existing local improvements. Runtime reconstruction is observational; full SSA and complete source recovery are not implemented."
+  "local_revision": "14.9-v17",
+  "notes": "Preserves pre-existing local improvements. --clean exports syntax-checked observed runtime operations; complete source recovery and full VM-state SSA are not implemented.",
+  "samples": {
+    "sixzens": {
+      "url": "https://github.com/SixZensED/luau-obfuscator-samples",
+      "commit": "7ad0bf008c019d39a760e6d8b87e2b338eac5fcf",
+      "samples": 51
+    },
+    "zain20m": {
+      "url": "https://github.com/Zain20m/Samples",
+      "commit": "e69caef4d8f0c262d3348fa12f61025943a0ce02",
+      "samples": 3
+    },
+    "xyraniz": {
+      "url": "https://github.com/Xyraniz/Obfuscator-Samples",
+      "commit": "716231bdd10f0e3a51f1e37c247469f4bbc36bc2",
+      "samples": 0
+    }
+  }
 }

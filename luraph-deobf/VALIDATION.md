@@ -1,4 +1,112 @@
-# Validation: 14.9-v13
+# Validation: 14.9-v17
+
+## v17 corpus, pipeline and export
+
+The pinned upstream corpus has 54 distinct SHA-256 contents: 51 files from
+SixZensED, 3 from Zain20m, and no 14.9 files from Xyraniz. The collector also
+recognizes the embedded header of Zain20m sample 2. Repository commits and file
+paths are in `samples-14.9/manifest.json` and `UPSTREAM.json`. The runtime ZIP
+at kikikiki commit `a4515263ca78f0c7a188a5735a5af4150de009ef` has SHA-256
+`e44f9c3a0f1e24fc127525ab28136bbae5dc90808de0d6675a172f8295edd877`;
+its four files and the separately supplied Roblox API data match the bundled
+modules byte for byte.
+
+`--clean` runs runtime analysis without a separate `--runtime` flag, records all
+six requested stages, and exports parser-checked `clean.luau` plus a provenance
+report. Marker removal now preserves marker-like lines inside long/escaped
+strings. Failed reruns remove the previous clean artifact. Syntax validity and
+runtime completion are separate from full source recovery, which remains false.
+
+New inline sample `47.lua` ran for about 22 seconds before the simulated runtime
+aborted an endless loop. Its clean artifact passed the Luau parser and contains
+30 recorded operations. Lifting retained 36 protos and 10,142 instructions,
+with 0 unresolved and 1,357 opaque handlers; SSA representation checks passed.
+The opaque handlers and the runtime abort mean this is a partial observation,
+not complete original-source recovery. Evidence:
+`validation-v17/real-clean/47/runtime/report.json`, `clean_report.json`,
+`clean.luau`, and `lifted/lift_report.json`.
+
+A server restart interrupted the first corpus validation after 15 static
+reports and 14 native reports, as well as the first new compression runtime
+attempt. No completion is claimed for those interrupted attempts. The corpus
+validator can reuse matching extraction/export artifacts with `--resume`,
+recheck native compilation, and atomically checkpoint progress after each file.
+
+The resumed compression run used the already extracted Zain20m sample-3 loader
+and its 152,853-byte buffer, without repeating decompression. After about 100
+seconds it returned exit code 3 for an endless-loop abort and the capture budget
+warning. It retained 128 protos and 6,663 instructions: 0 unresolved, 4,659 opaque,
+and verified SSA. Its 160 recorded operations produced a parser-checked clean
+artifact; execution completion and full source recovery remain false. Evidence:
+`validation-v17/compression-clean/Luraphv14.9 sample 3/runtime-resumed/`.
+
+All **221 regressions pass** from a clean extraction of the second release
+candidate (`validation-v17/release-tests-final.log`). The first candidate exposed
+an import-name collision between the static pipeline and the legacy VM driver;
+the validator now loads the static pipeline by its exact filename. Regression
+coverage includes CLI `--clean`, persistent live decoding, literal preservation,
+failed-rerun artifacts, sample provenance, hash mismatch rejection and interrupted
+corpus export recovery. Both real clean artifacts also pass `luau-compile --null`
+(`validation-v17/clean-compile.json`). Corpus extraction/compile results are
+recorded separately in `validation-v17/corpus/summary.json`; those checks do not
+execute any protected script.
+
+## v16 handler and opaque-analysis results
+
+All 210 regressions pass in the workspace. The lift path now peels the shared
+compression guard, preserves complete but unspecialized handlers as
+`GUARDED_RAW` or `CONTEXT_OPAQUE`, and reports them separately as `opaque`.
+Opaque handlers are not counted as complete handler lowering or complete
+control flow, and `complete_source_recovery` remains false. Context bodies keep
+keyword/local boundaries, while table and function constants retain their
+identity through `vm_arrays` instead of becoming invented literals. Captured
+opaque handlers are still analysed for CFG successors, so their dispatch edges
+are not dropped.
+
+On the real compression sample (`validation-v10/runtime-compression`), the
+report has **0 unresolved** instructions (previously 1,866), **4,722 opaque**
+handlers out of 6,663, 128 protos, verified SSA, and `complete=false`. On the
+inline sample (`sixzens-samples/Luraph/V14.9/8.lua` with
+`validation-v9/runtime-main/8/runtime`), it has **0 unresolved** (previously 8),
+**8 opaque** out of 8,569, 24 protos, verified SSA, and `complete=false`.
+
+These numbers describe analysis coverage only. The 4,722 opaque handlers are
+preserved with live-VM context but their inner operations are not specialized,
+so this is **not** complete source recovery or a claim of equivalence to the
+original script.
+
+The tested v16 package and clean-extraction results are recorded in
+`validation-v16/release-final.json`, `validation-v16/tests-final.log`, and
+`validation-v16/release-tests.log`.
+
+## v15 publisher safety results
+
+All 207 regressions pass in the workspace and from the packaged source. The
+publisher dry-run now needs no token; API errors other than 404 are surfaced
+instead of being treated as missing releases. A pre-existing asset with a
+different digest is preserved and causes a safe failure unless
+`--replace-existing` is explicitly set. Matching GitHub digest metadata makes
+retries idempotent. Repository slugs and checksum filenames are validated, and
+asset names are URL-encoded. Ten additional publisher regressions cover these
+cases. No upload to a remote repository is claimed by these local tests.
+
+The tested v15 package and clean-extraction results are recorded in
+`validation-v15/release-final.json`, `validation-v15/tests-final.log`, and
+`validation-v15/release-tests.log`.
+
+## v14 release-publisher results
+
+All 197 regressions pass in the workspace. The new `tools/publish_release.py`
+reads its token only from an environment variable, verifies the archive against
+its `.sha256` file before any network call, creates or reuses a release, and
+replaces an existing same-named asset. Eight regressions cover mismatched and
+missing checksums, dry runs, release creation, asset replacement, and HTTP error
+reporting. The publisher uploads a verified artifact only; it does not change
+source-recovery coverage.
+
+The tested v14 source archive and clean-extraction results are recorded in
+`validation-v14/release-final.json`, `validation-v14/tests-final.log`, and
+`validation-v14/release-tests.log`.
 
 ## v13 completeness-reporting results
 
@@ -12,8 +120,6 @@ a complete analysis; it does not increase source-recovery coverage.
 The tested v13 source archive and clean-extraction results are recorded in
 `validation-v13/release-final.json`, `validation-v13/tests-final.log`, and
 `validation-v13/release-tests.log`.
-
-## v12 automated and release results
 
 ## v12 automated and release results
 

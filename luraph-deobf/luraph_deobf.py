@@ -907,6 +907,8 @@ def main():
                         help="output directory (default: out)")
     parser.add_argument("--runtime", action="store_true",
                         help="also execute dynamic Luau analysis in the bundled runtime")
+    parser.add_argument('--clean', action='store_true',
+                        help='run AST/runtime/REPL/CFG/SSA and export checked observed Luau (implies --runtime)')
     parser.add_argument('--native', action='store_true',
                         help='export a self-contained, context-preserving Luau VM loader')
     parser.add_argument('--native-validate', action='store_true',
@@ -997,7 +999,7 @@ def main():
                 print(f'[!] native export: {exc}')
                 exit_code = max(exit_code, 2)
             (native_out / 'native_status.json').write_text(json.dumps(native_status, indent=2) + '\n')
-        if args.runtime:
+        if args.runtime or args.clean:
             from runtime_deobf import run_runtime
             print(f"[*] dynamic runtime: {f}")
             runtime_bytecode = static_report.get('native_bytecode')
@@ -1010,7 +1012,7 @@ def main():
                                constant_rounds=args.runtime_constant_rounds,
                                capture_makers=args.runtime_capture_makers, bytecode_path=runtime_bytecode,
                                prototype_limit=args.runtime_max_protos, closure_limit=args.runtime_max_closures,
-                               trace_limit=args.runtime_trace_limit)
+                               trace_limit=args.runtime_trace_limit, clean=args.clean)
             exit_code = max(exit_code, code)
     return exit_code
 

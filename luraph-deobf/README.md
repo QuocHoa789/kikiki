@@ -1,10 +1,91 @@
 # Luraph v14.9 Deobfuscator
 
 Tool phân tích/deobfuscate **Luraph Obfuscator v14.9** (Lua/Luau, Roblox).
-Bản **v13** tiếp tục từ v12 và gói 14.9-v3 của `QuocHoa789/kikiki`, giữ các sửa đổi v5/v6 và tích hợp runtime
+Bản **v17** tiếp tục từ v16 và gói 14.9-v3 của `QuocHoa789/kikiki`, giữ các sửa đổi v5/v6 và tích hợp runtime
 từ `QuocHoa789/kikikiki`. Các commit và SHA-256 nằm trong `UPSTREAM.json`.
 Bộ kiểm chứng static trước đây có 49 sample; điều này không đồng nghĩa với việc
 runtime khôi phục hoàn chỉnh 49 script. **Chưa khôi phục đầy đủ source gốc/SSA.**
+
+## Cập nhật v17
+
+- Đã đối chiếu bốn repo upstream: SixZensED có **51** mẫu 14.9, Zain20m có
+  **3** (kể cả sample 2 ghép nhiều đoạn), Xyraniz không có mẫu 14.9. Tổng **54**
+  nội dung riêng biệt. `tools/collect_samples.py` tạo corpus có manifest gồm
+  commit, đường dẫn gốc và SHA-256. Sample không nằm trong gói source.
+- Runtime từ commit `a4515263ca78f0c7a188a5735a5af4150de009ef` của
+  `QuocHoa789/kikikiki` đã được đối chiếu; ZIP và năm module đang tích hợp
+  không đổi nội dung so với upstream.
+- Thêm `--clean` để chạy AST hooking → mô phỏng → REPL giải mã → CFG/SSA →
+  polish/naming → xuất `runtime/clean.luau` sau khi parser Luau chấp nhận.
+  `runtime/report.json` ghi đủ sáu bước; `clean_report.json` ghi hash, trạng thái
+  thực thi và phạm vi **hành vi đã quan sát**. Đây chưa phải source gốc gỡ VM đầy đủ.
+- Bỏ marker nội bộ bằng scanner token: giữ nguyên dòng `--@...` bên trong string
+  nhiều dòng. Rerun bị lỗi không giữ lại `clean.luau` cũ như kết quả mới.
+- `tools/validate_samples.py` kiểm tra hash, unpack và tùy chọn xuất/compile native
+  loader trên toàn corpus mà không chạy protected script.
+- **221 regression qua** từ gói được giải nén sạch. Hai output clean thật
+  (inline và compression) đều qua `luau-compile --null`; cả hai lần chạy chỉ
+  phục hồi một phần và vẫn báo `complete_source_recovery: false`.
+
+```bash
+python3 luraph_deobf.py protected.lua output/ --clean --runtime-timeout 90
+# output/protected/runtime/clean.luau và clean_report.json
+
+# Bản loader giữ VM tự chứa, có thể xuất thêm khi cần:
+python3 luraph_deobf.py protected.lua output/ --clean --native
+
+# Các checkout cần có sẵn; --sixzens/--zain20m/--xyraniz nhận đường dẫn khác.
+python3 tools/collect_samples.py samples-14.9
+python3 tools/validate_samples.py samples-14.9 validation-corpus --native
+# Tiếp tục sau khi ngắt, giữ các kết quả unpack/export đã có:
+python3 tools/validate_samples.py samples-14.9 validation-corpus --native --resume
+```
+
+## Cập nhật v16
+
+- Peel prologue guard dùng chung của biến thể compression
+  (`if s_N[27]==s_N[15] ...`) trước khi parse phần thân, nhưng chỉ nhận khi phần
+  còn lại đã có lowering chứng minh hoặc là body cân bằng. Guard được render
+  nguyên văn, giữ đúng thứ tự đọc/ghi shared state.
+- Thêm `GUARDED_RAW` và `CONTEXT_OPAQUE`: handler chưa chuyên biệt hóa vẫn được
+  giữ trong listing với call/loop/shared-state thay vì bị bỏ mất. Chúng được
+  đếm riêng là `opaque`; `complete`, `complete_handler_lowering` và
+  `complete_control_flow` đều yêu cầu `opaque == 0`.
+- Render opaque body bằng token tách khoảng trắng để `while s_x`, `then return`
+  không bị ghép thành identifier sai; constant là table/function giữ identity
+  qua `vm_arrays[...]` thay vì bịa literal. CFG vẫn phân tích các handler opaque
+  để không mất cạnh điều khiển.
+- Mẫu compression thật (`zain_sample3`): **unresolved 1.866 → 0**, opaque
+  **4.722/6.663**, 128 proto, SSA verified, `complete=false`.
+  Mẫu inline (`sixzens 14.9/8`): **unresolved 8 → 0**, opaque **8/8.569**,
+  24 proto, SSA verified, `complete=false`. Đây là độ phủ phân tích, **không
+  phải** khôi phục source gốc: 4.722 handler vẫn chưa được chuyên biệt hóa.
+- **210 regression qua** trong workspace; bổ sung test cho guard peel,
+  `GUARDED_RAW`, `CONTEXT_OPAQUE`, opaque accounting và identity của table
+  constant.
+
+## Cập nhật v15
+
+- Publisher không còn cần token khi `--dry-run`; lỗi API khác 404 không bị hiểu
+  nhầm thành release chưa tồn tại. Tên repo được kiểm tra trước khi gọi API và
+  tên asset được URL-encode.
+- Asset trùng tên nhưng khác nội dung mặc định bị từ chối, không xoá bản cũ.
+  Chỉ thay khi truyền `--replace-existing`; nếu SHA-256 trùng metadata GitHub,
+  publisher nhận diện lần chạy lại và không upload trùng.
+- Token trong ví dụ được nhập ẩn bằng `read -s`, không viết thẳng vào lệnh để
+  tránh lưu trong history. **207 regression qua**; 10 kiểm thử mới phủ lỗi API,
+  repo không hợp lệ, asset trùng, checksum filename và URL encoding.
+
+## Cập nhật v14
+
+- Thêm `tools/publish_release.py`: tạo GitHub Release và upload gói ZIP, chỉ đọc
+  token từ biến môi trường (không nhận token qua tham số dòng lệnh), kiểm tra
+  SHA-256 với file `.sha256` trước khi upload, thay asset cũ khi chạy lại.
+- 8 regression mới phủ checksum sai/thiếu, chế độ `--dry-run`, tạo release,
+  dùng lại release và thay asset, cùng xử lý lỗi HTTP. `tools/` được đưa vào gói
+  phát hành.
+- **197 regression qua**. Công cụ chỉ đăng tải artifact đã kiểm chứng; không
+  thay đổi phạm vi phục hồi source.
 
 ## Cập nhật v13
 
@@ -297,6 +378,28 @@ Chỉ beautify riêng:
 python3 beautify.py stage2.lua > stage2_clean.lua
 ```
 
+## Phát hành lên GitHub
+
+`tools/publish_release.py` tạo GitHub Release và upload file ZIP. Token chỉ được
+đọc từ biến môi trường, không truyền qua đối số:
+
+```bash
+# Kiểm tra archive/checksum, không gọi mạng hoặc cần token
+python3 tools/publish_release.py --repo owner/repo --dry-run
+
+# Tạo release v<phiên bản> và upload package/luraph-deobf-<phiên bản>.zip
+read -rsp 'GitHub token: ' GITHUB_TOKEN; echo
+export GITHUB_TOKEN
+python3 tools/publish_release.py --repo owner/repo
+unset GITHUB_TOKEN
+```
+
+Script từ chối upload nếu SHA-256 không khớp file `.sha256`. Nếu release/tag đã
+có asset cùng tên khác nội dung, mặc định script từ chối và giữ nguyên asset.
+Chỉ dùng `--replace-existing` sau khi kiểm tra release hiện có. Dùng token
+fine-grained chỉ cho repo đích với quyền **Contents: write**; thu hồi token ngay
+nếu đã từng bị dán vào chat hoặc log.
+
 ## Những gì đã được deobfuscate
 
 ✅ Toàn bộ lớp nén (base85 + range coder) — khôi phục nguyên vẹn
@@ -382,7 +485,7 @@ python3 -m unittest discover -s tests -v
 
 # Gói source/runtime/tests hiện tại, không kèm sample hoặc output phân tích
 python3 package_release.py
-# -> package/luraph-deobf-14.9-v13.zip và .zip.sha256
+# -> package/luraph-deobf-14.9-v17.zip và .zip.sha256
 ```
 
 ## File
@@ -410,6 +513,7 @@ python3 package_release.py
 | `src/specialize_dispatch.py` | chuyên biệt opcode nhưng giữ guard và scope local |
 | `src/native_export.py` | xuất loader Luau giữ context và đối chiếu hành vi đã quan sát |
 | `package_release.py` | đóng gói source tái lập và xác minh manifest/checksum |
+| `tools/publish_release.py` | tạo GitHub Release và upload gói ZIP đã xác minh checksum |
 | `source_scan.py` | tách payload/loader nhúng theo biên string và comment |
 
 ## Credit

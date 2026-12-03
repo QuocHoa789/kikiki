@@ -13,13 +13,14 @@ import signal
 
 import build_runtime
 import parse_envlog
+from clean_export import export_clean, pipeline_stages, remove_internal_markers
 from runtime_bridge import RuntimeSession, export_protos, merge_fetch, pending_constants
 
 ROOT = Path(__file__).resolve().parent
 
 
 def behavioral_source(parsed):
-    body = re.sub(r'(?m)^[ \t]*--@\d+[^\n]*\n', '', parsed['source'])
+    body = remove_internal_markers(parsed['source'])
     return "-- Behavioral reconstruction from observed runtime operations.\n" + parsed['header'] + "\n\n" + body
 
 
@@ -78,8 +79,8 @@ def fallback_capture(source, out_dir, luau, timeout, bytecode=None):
 
 def run_runtime(source, out_dir, luau=None, timeout=60, max_stmts=300000,
                 time_budget=20, ast_tool=None, live=True, constant_rounds=2,
-                capture_makers='auto', bytecode_path=None, prototype_limit=128,
-                closure_limit=512, trace_limit=20000):
+                 capture_makers='auto', bytecode_path=None, prototype_limit=128,
+                 closure_limit=512, trace_limit=20000, clean=False):
     source = Path(source).resolve()
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -280,6 +281,14 @@ def run_runtime(source, out_dir, luau=None, timeout=60, max_stmts=300000,
             session.close()
         (out_dir / "run.log").write_text("\n".join(logs))
         report["exit_code"] = status_code
+        if clean:
+            report['stages']['clean_source'] = export_clean(parsed, out_dir, ast_tool)
+            if not report['stages']['clean_source']['generated']:
+                report['warnings'].append('Clean Luau export unavailable; inspect clean_report.json')
+                if status_code == 0:
+                    status_code = 2
+                    report['exit_code'] = status_code
+        report['pipeline'] = pipeline_stages(report)
         report["elapsed_seconds"] = round(time.monotonic() - started, 3)
         (out_dir / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print("[runtime] %s; report: %s" % (report["status"], out_dir / "report.json"))
@@ -300,9 +309,10 @@ if __name__ == "__main__":
     parser.add_argument('--max-protos', type=int, default=128)
     parser.add_argument('--max-closures', type=int, default=512)
     parser.add_argument('--trace-limit', type=int, default=20000)
+    parser.add_argument('--clean', action='store_true', help='export parser-checked observed Luau and provenance')
     args = parser.parse_args()
     sys.exit(run_runtime(args.source, args.outdir, args.luau, args.timeout,
                          ast_tool=args.luau_ast, live=not args.one_shot, constant_rounds=args.constant_rounds,
                          capture_makers=args.capture_makers, bytecode_path=args.bytecode,
                          prototype_limit=args.max_protos, closure_limit=args.max_closures,
-                         trace_limit=args.trace_limit))
+                         trace_limit=args.trace_limit, clean=args.clean))

@@ -20,9 +20,12 @@ import subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import luraph_deobf as L
 import roles as roles_mod
-from lift_semantics import abstract_handler, lua_literal, parse_template
+from lift_semantics import (abstract_handler, abstract_handler_spaced,
+                            lua_literal, parse_guarded_body, parse_template)
 from control_flow import build_cfg
-from structured_handlers import RULES as STRUCTURED_RULES, render_structured
+from structured_handlers import (RULES as STRUCTURED_RULES, render_structured,
+                                 render_guard)
+from parse_dispatch import tokenize
 from register_ir import build_register_ir
 from ssa import build_ssa
 
@@ -74,13 +77,15 @@ class Lifter:
                                            "CLOSE_UPVALUES", "VM_RETURN", "VM_CALL_MULTI", "VM_CLOSURE", "VARARG",
                                            "VM_ITER_PREP", "VM_ITER_LOOP", "VM_UPVALUE_SETTABLE", "LOADNIL_SCRATCH",
                                             "VM_HELPER_STORE", "VM_HELPER_CALL", "SCRATCH_DIV", "VM_ARRAY_REF", "VM_STACK_REF",
-                                            "VARARG_FIXED", "VM_CALL_VAR_VOID")
+                                            "VARARG_FIXED", "VM_CALL_VAR_VOID", "GUARDED",
+                                             "GUARDED_JUMP", "VM_GUARDED_GETTABLE")
                                    or kind in ("VM_GUARDED_SET", "VM_GUARDED_SET_CONST",
                                                "VM_GUARDED_ENV_STORE", "VM_GUARDED_STACK_REF")
                                    for kind, _, _ in semantics.values())
         self.lines = []
         self.gototargets = set()
         self.unresolved = []
+        self.opaque = []
         self.counts = Counter()
         self.edges = []
         self.context_dependencies = []
@@ -568,8 +573,171 @@ class Lifter:
             self.emit(pc, text)
         elif kind == "EMPTY":
             self.emit(pc, "-- pc %d: no operation" % pc)
+        elif kind == "GUARDED":
+            def resolve_guard(category, token):
+                if category == "scratch":
+                    return "scratch_" + token[2:]
+                raise ValueError("unsupported guard binding %s" % category)
+
+            prefix = "\n".join(render_guard(item, resolve_guard)
+                                for item in spec["guards"])
+            start = len(self.lines)
+            edge_count = len(self.edges)
+            dependency_count = len(self.context_dependencies)
+            previous_registers = dict(self.reg)
+            inner_kind, inner_spec = spec["inner"]
+            try:
+                self.lower(pc, inner_kind, inner_spec, pmap)
+            except Exception:
+                del self.lines[start:]
+                del self.edges[edge_count:]
+                del self.context_dependencies[dependency_count:]
+                self.reg = previous_registers
+                raise
+            insertion = start + int(start < len(self.lines)
+                                     and self.lines[start].startswith("::L"))
+            self.lines.insert(insertion, prefix)
+        elif kind in ("GUARDED_RAW", "CONTEXT_OPAQUE"):
+            def resolve_guard(category, token):
+                if category == "scratch":
+                    return "scratch_" + token[2:]
+                raise ValueError("unsupported guard binding %s" % category)
+
+            # The full spaced source already contains the peeled guard.  A
+            # manually constructed spec without it still renders guard + body.
+            context = spec.get("context")
+            guard = (render_guard(spec["guard"], resolve_guard) + "\n"
+                     if kind == "GUARDED_RAW" and context is None else "")
+            body = self.render_context_body(context if context is not None else spec["body"],
+                                            pc, pmap)
+            self.opaque.append({"pc": pc, "opcode": self.arrval(self.opcode_array, pc, {}),
+                                "kind": kind,
+                                "reason": "context-preserving body; inner semantics not specialized"})
+            self.reg.clear()
+            self.emit(pc, guard + body)
+        elif kind == "GUARDED_JUMP":
+            condition = self.render_guard_expression(spec["cond"], pc, pmap)
+            body = self.render_guard_expression(spec["body"], pc, pmap)
+            target = self.target(spec["tgt"], pc, pmap)
+            self.edges.append({"pc": pc, "kind": kind,
+                               "successors": sorted({pc + 1, target})})
+            self.reg.clear()
+            self.emit(pc, "if %s then\n%s\nelse\n  goto L%d\nend" %
+                      (condition, body, target))
         else:
             raise ValueError("unsupported semantic kind %s" % kind)
+
+    def render_guard_expression(self, text, pc, pmap):
+        """Render a restricted shared-state expression without evaluating it."""
+        tokens = tokenize(text)
+        rendered = []
+        index = 0
+        while index < len(tokens):
+            kind, value = tokens[index]
+            if (kind == "id" and value in "ABCDEF" and
+                    index + 3 < len(tokens) and
+                    tokens[index + 1] == ("op", "[") and
+                    tokens[index + 2] == ("id", "n") and
+                    tokens[index + 3] == ("op", "]")):
+                rendered.append(str(self.operand(value, pc, pmap)))
+                index += 4
+                continue
+            if (kind == "id" and re.fullmatch(r"K[A-Z]", value) and
+                    index + 3 < len(tokens) and
+                    tokens[index + 1] == ("op", "[") and
+                    tokens[index + 2] == ("id", "n") and
+                    tokens[index + 3] == ("op", "]")):
+                rendered.append(self.constant(value, pc, pmap))
+                index += 4
+                continue
+            if kind == "id":
+                if value.startswith("s_"):
+                    rendered.append("scratch_" + value[2:])
+                elif value == "V":
+                    rendered.append("vm_stack")
+                elif value == "ENV":
+                    rendered.append("env")
+                elif value in "ABCDEF" or re.fullmatch(r"K[A-Z]", value) or value == "n":
+                    raise ValueError("unresolved VM identifier in guarded expression: %s" % value)
+                else:
+                    raise ValueError("unsupported identifier in guarded expression: %s" % value)
+            elif kind == "num":
+                rendered.append(str(value))
+            else:
+                rendered.append(str(value))
+            index += 1
+        return " ".join(rendered)
+
+    def context_constant(self, token, pc, pmap):
+        """Inline scalar constants; retain real table identity through context.
+
+        A table or function constant in the dump only has a context identifier,
+        so substituting a literal would invent a new object.  Keep an indexed
+        reference to the original VM array instead.
+        """
+        try:
+            return self.constant(token, pc, pmap)
+        except ValueError:
+            name = pmap.get(token, token)
+            if name not in self.arr:
+                raise
+            dependency = {"array": name, "kind": "opaque-constant", "pc": pc}
+            if dependency not in self.context_dependencies:
+                self.context_dependencies.append(dependency)
+            return "vm_arrays[%s][%d]" % (luaval(name), pc)
+
+    def render_context_body(self, text, pc, pmap):
+        """Render an opaque handler while retaining live VM context.
+
+        This path does not infer register semantics.  It only substitutes the
+        already-proved dispatch operands/constants and renames captured locals
+        and VM arrays, leaving calls, loops, returns and shared-state effects
+        in their original order for the analysis listing.
+        """
+        tokens = tokenize(text)
+        rendered = []
+        index = 0
+        while index < len(tokens):
+            kind, value = tokens[index]
+            if (kind == "id" and value in "ABCDEF" and
+                    index + 3 < len(tokens) and
+                    tokens[index + 1] == ("op", "[") and
+                    tokens[index + 2] == ("id", "n") and
+                    tokens[index + 3] == ("op", "]")):
+                rendered.append(str(self.operand(value, pc, pmap)))
+                index += 4
+                continue
+            if (kind == "id" and re.fullmatch(r"K[A-Z]", value) and
+                    index + 3 < len(tokens) and
+                    tokens[index + 1] == ("op", "[") and
+                    tokens[index + 2] == ("id", "n") and
+                    tokens[index + 3] == ("op", "]")):
+                rendered.append(self.context_constant(value, pc, pmap))
+                index += 4
+                continue
+            if kind == "id":
+                if value.startswith("s_"):
+                    rendered.append("scratch_" + value[2:])
+                elif value == "V":
+                    rendered.append("vm_stack")
+                elif value == "ENV":
+                    rendered.append("env")
+                elif value == "n":
+                    rendered.append("vm_pc")
+                elif value in "ABCDEF" or re.fullmatch(r"K[A-Z]", value):
+                    array_name = pmap.get(value)
+                    if not array_name or array_name not in self.arr:
+                        raise ValueError("unresolved VM array reference %s" % value)
+                    rendered.append("vm_arrays[%s]" % luaval(array_name))
+                    dependency = {"array": array_name, "kind": "opaque-reference", "pc": pc}
+                    if dependency not in self.context_dependencies:
+                        self.context_dependencies.append(dependency)
+                else:
+                    rendered.append(value)
+            else:
+                rendered.append(str(value))
+            index += 1
+        return " ".join(rendered)
 
 
 def lift_proto(num, arrays, semantics, outdir, opcode_array="G", jump_offset=1, handlers=None, reports=None,
@@ -595,7 +763,10 @@ def lift_proto(num, arrays, semantics, outdir, opcode_array="G", jump_offset=1, 
         lifter.step(pc)
     contextual_flows = []
     if guarded_flow:
-        for item in lifter.unresolved:
+        # Opaque handlers keep their body but still have analysable dispatch
+        # control flow.  Analyze them too instead of dropping their CFG edges
+        # just because their register semantics are not specialized.
+        for item in lifter.unresolved + lifter.opaque:
             flow = guarded_flow.analyze(item['pc'], item['opcode'], arrays)
             contextual_flows.append(flow)
             lifter.edges.append(flow)
@@ -608,13 +779,17 @@ def lift_proto(num, arrays, semantics, outdir, opcode_array="G", jump_offset=1, 
     ssa_path = Path(outdir) / ("ssa_p%s.json" % num)
     ssa_path.write_text(json.dumps(ssa, indent=2) + "\n")
     ssa_instructions = [item for block in ssa["blocks"] for item in block["instructions"]]
+    opaque = len(lifter.opaque)
     report = {"instructions": len(pcs), "lowered": len(pcs) - unsupported,
                "unresolved": unsupported,
-               "complete": unsupported == 0 and cfg["complete"],
-               "complete_handler_lowering": unsupported == 0,
-               "complete_control_flow": cfg["complete"], "complete_source_recovery": False,
+               "opaque": opaque,
+               "complete": unsupported == 0 and opaque == 0 and cfg["complete"],
+               "complete_handler_lowering": unsupported == 0 and opaque == 0,
+               "complete_control_flow": cfg["complete"] and opaque == 0,
+               "complete_source_recovery": False,
                "requires_vm_context": bool(lifter.explicit_stack or lifter.context_dependencies),
                "semantic_counts": dict(lifter.counts), "unresolved_instructions": lifter.unresolved,
+               "opaque_handlers": lifter.opaque,
                "context_dependencies": lifter.context_dependencies,
                "control_flow": lifter.edges, "cfg": cfg_path.name,
                "ssa": {"file": ssa_path.name, "verified": ssa["verification"]["passed"],
@@ -696,6 +871,16 @@ def main(argv=None):
     for opcode, source in opmap.items():
         text, pmap = abstract_handler(source, roles)
         kind, spec = parse_template(text, roles)
+        if kind == "GUARDED_RAW":
+            # Keep keyword/local boundaries intact in the opaque body.
+            spec["context"], _ = abstract_handler_spaced(source, roles)
+        elif kind == "UNKNOWN":
+            # Preserve complete but not yet specialized handlers instead of
+            # dropping their calls/loops/shared-state mutations.  They remain
+            # opaque in SSA and keep the report incomplete.
+            spaced, _ = abstract_handler_spaced(source, roles)
+            if parse_guarded_body(spaced):
+                kind, spec = "CONTEXT_OPAQUE", {"body": text, "context": spaced}
         semantics[opcode] = kind, spec, pmap
         handlers[opcode] = text
     print("[*] roles:", roles)
@@ -714,8 +899,10 @@ def main(argv=None):
                        guarded_flow=flow_engine)
         if n:
             info = reports[num]
-            print("[*] proto #%s: %d/%d lowered; %d unresolved" % (num, info["lowered"], info["instructions"], info["unresolved"]))
+            print("[*] proto #%s: %d/%d lowered; %d unresolved; %d opaque" % (
+                num, info["lowered"], info["instructions"], info["unresolved"], info["opaque"]))
     unresolved = sum(r["unresolved"] for r in reports.values())
+    opaque = sum(r["opaque"] for r in reports.values())
     completeness = summarize_completeness(reports)
     report = {"source": str(args.obfuscated), "opcode_array": opcode_array,
                 "excluded_protos": excluded,
@@ -724,7 +911,7 @@ def main(argv=None):
                 **completeness,
                 "requires_vm_context": any(r["requires_vm_context"] for r in reports.values()),
                 "ssa_verified": all(r["ssa"]["verified"] for r in reports.values()),
-                "unresolved": unresolved, "protos": reports}
+                "unresolved": unresolved, "opaque": opaque, "protos": reports}
     (outdir / "lift_report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print("[*] report:", outdir / "lift_report.json")
     if not report["ssa_verified"] or (args.strict and unresolved):

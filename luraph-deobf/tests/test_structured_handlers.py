@@ -11,7 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from lift import Lifter, lift_proto
-from lift_semantics import abstract_handler, parse_template
+from lift_semantics import (abstract_handler, abstract_handler_spaced,
+                            parse_guarded_body, parse_template)
 
 
 ROLES = {"pc": "pc", "reg_stack": "R", "oparr": "OPS", "env": "E",
@@ -63,11 +64,23 @@ GUARDED_SET = """
 if N[40]~=N[39] then else return; end;
 (R[A[pc]])[K[pc]]=R[B[pc]];
 """
+GUARD_PROLOGUE = """
+if N[27]==N[15] then if pc then (N)[44],N[36]=N[49],(N)[43]; end;
+(N)[39],N[51]=-(227-39),N[5]; end;
+"""
+GUARDED_MOVE = GUARD_PROLOGUE + "R[A[pc]]=R[B[pc]];"
+GUARDED_RAW = (GUARD_PROLOGUE + "R[A[pc]]=K[pc](R[B[pc]]);"
+               "while N[1] do N[2]=N[3]; end;")
+CONTEXT_ONLY = "R[A[pc]]=K[pc](R[B[pc]]); while N[1] do N[2]=N[3]; end;"
+VARARG_CALL_ADJUSTED = (GUARD_PROLOGUE + "base=A[pc]; top=(base+B[pc]-1);"
+                        "(R[base])(N[27](R,top,base+1)); top=base-1;")
 
 
 def make_lifter(source, arrays=None):
     abstract, pmap = abstract_handler(source, ROLES)
     kind, spec = parse_template(abstract, ROLES)
+    if kind == "GUARDED_RAW":
+        spec["context"], _ = abstract_handler_spaced(source, ROLES)
     values = {"OPS": {"1": 99, "5": 0}, "A": {"1": 0}, "B": {"1": 4}, "C": {}, "K": {}, "J": {}}
     values.update(arrays or {})
     return Lifter(values, {99: (kind, spec, pmap)}, "OPS"), kind
@@ -128,6 +141,72 @@ class StructuredParsingTests(unittest.TestCase):
         self.assertFalse(lifter.unresolved)
         self.assertIn('vm_arrays["K"][1]', "\n".join(lifter.lines))
         self.assertEqual(lifter.context_dependencies, [{"array": "K", "kind": "reference", "pc": 1}])
+
+    def test_guard_prologue_is_peeled_before_a_proven_inner_handler(self):
+        lifter, kind = make_lifter(GUARDED_MOVE)
+        self.assertEqual(kind, "GUARDED")
+        lifter.step(1)
+        self.assertFalse(lifter.unresolved)
+        self.assertFalse(lifter.opaque)
+        text = "\n".join(lifter.lines)
+        self.assertIn("if scratch_N[27] == scratch_N[15] then", text)
+        self.assertIn("vm_stack[0] = vm_stack[4]", text)
+        self.assertEqual(make_lifter(GUARDED_MOVE.replace("N[27]==N[15]", "N[27]==N[16]"))[1],
+                         "UNKNOWN")
+
+    def test_guarded_raw_keeps_keywords_and_reports_opaque(self):
+        lifter, kind = make_lifter(GUARDED_RAW, {"K": {"1": {"t": 1}}})
+        self.assertEqual(kind, "GUARDED_RAW")
+        lifter.step(1)
+        self.assertFalse(lifter.unresolved)
+        self.assertEqual(len(lifter.opaque), 1)
+        self.assertEqual(lifter.opaque[0]["kind"], "GUARDED_RAW")
+        text = "\n".join(lifter.lines)
+        self.assertIn("while scratch_N", text)
+        self.assertIn("do scratch_N", text)
+        self.assertNotIn("whiles_", text)
+        self.assertIn('vm_arrays["K"][1]', text)
+        self.assertIn({"array": "K", "kind": "opaque-constant", "pc": 1},
+                      lifter.context_dependencies)
+
+        with tempfile.TemporaryDirectory() as directory:
+            reports = {}
+            semantics = {**lifter.sem, 0: ("EMPTY", {}, {})}
+            lift_proto(1, lifter.arr, semantics, directory, "OPS", reports=reports)
+            self.assertEqual(reports["1"]["opaque"], 1)
+            self.assertFalse(reports["1"]["complete_handler_lowering"])
+            self.assertFalse(reports["1"]["complete"])
+
+    def test_context_opaque_preserves_calls_and_loops(self):
+        abstract, pmap = abstract_handler(CONTEXT_ONLY, ROLES)
+        self.assertEqual(parse_template(abstract, ROLES)[0], "UNKNOWN")
+        spaced, _ = abstract_handler_spaced(CONTEXT_ONLY, ROLES)
+        self.assertTrue(parse_guarded_body(spaced))
+        self.assertFalse(parse_guarded_body("while N[1] do (N[2]=N[3];"))
+        values = {"OPS": {"1": 99}, "A": {"1": 0}, "B": {"1": 4}, "C": {},
+                  "K": {"1": {"t": 1}}, "J": {}}
+        lifter = Lifter(values, {99: ("CONTEXT_OPAQUE", {"body": abstract, "context": spaced}, pmap)},
+                        "OPS")
+        lifter.step(1)
+        self.assertFalse(lifter.unresolved)
+        self.assertEqual([item["kind"] for item in lifter.opaque], ["CONTEXT_OPAQUE"])
+        text = "\n".join(lifter.lines)
+        self.assertIn('vm_arrays["K"][1]', text)
+        self.assertIn("while scratch_N", text)
+        self.assertNotIn("whiles_", text)
+
+    def test_adjusted_vararg_call_is_fully_lowered(self):
+        lifter, kind = make_lifter(VARARG_CALL_ADJUSTED)
+        self.assertEqual(kind, "GUARDED")
+        self.assertEqual(lifter.sem[99][1]["inner"][0], "VM_CALL_VAR_VOID")
+        lifter.step(1)
+        self.assertFalse(lifter.unresolved)
+        self.assertFalse(lifter.opaque)
+        text = "\n".join(lifter.lines)
+        self.assertIn("scratch_top = scratch_base + 4 - 1", text)
+        self.assertIn("vm_stack[scratch_base](scratch_N[27](vm_stack, scratch_top, scratch_base + 1))",
+                      text)
+        self.assertIn("scratch_top = scratch_base - 1", text)
 
     def test_iterator_targets_and_cfg_use_post_increment(self):
         lifter, kind = make_lifter(ITER_NEXT)
@@ -194,6 +273,41 @@ end
 check(1, 2)
 check(1, 1)
 """ % code)
+
+    def test_adjusted_vararg_call_matches_original_call_protocol(self):
+        code, kind = lower(VARARG_CALL_ADJUSTED, {"A": {"1": 1}, "B": {"1": 3}})
+        self.assertEqual(kind, "GUARDED")
+        source = r'''local function run(lowered)
+  local seen, helper_args
+  local R = {[2]="first", [3]=false}
+  R[1] = function(...) seen={n=select("#",...), ...} end
+  local A, B, pc = {[1]=1}, {[1]=3}, 1
+  local N = {[15]={}, [27]=function(stack, top, first)
+    helper_args={top,first}
+    return stack[first],stack[first+1],stack[first+2]
+  end}
+  if lowered then
+    local vm_stack=R
+    local scratch_base,scratch_top
+    local scratch_N=N
+    __LOWERED__
+    return scratch_top,helper_args[1],helper_args[2],seen.n,seen[1],seen[2],seen[3]
+  else
+    local base,top
+    __GUARD__ __BODY__
+    return top,helper_args[1],helper_args[2],seen.n,seen[1],seen[2],seen[3]
+  end
+end
+local original=table.pack(run(false))
+local actual=table.pack(run(true))
+assert(original.n==actual.n)
+for i=1,original.n do assert(original[i]==actual[i],i) end
+'''
+        source = (source.replace("__LOWERED__", code)
+                  .replace("__GUARD__", GUARD_PROLOGUE)
+                  .replace("__BODY__", "base=A[pc]; top=(base+B[pc]-1);"
+                           "(R[base])(N[27](R,top,base+1)); top=base-1;"))
+        self.run_luau(source)
 
     def run_luau(self, source):
         with tempfile.TemporaryDirectory() as directory:

@@ -14,7 +14,7 @@ def build_release(destination):
     destination = Path(destination).resolve()
     files = list(ROOT.glob('*.py'))
     files.extend(ROOT / name for name in ('README.md', 'VALIDATION.md', 'LICENSE', 'UPSTREAM.json', 'VERSION'))
-    for directory in ('src', 'runtime', 'tests'):
+    for directory in ('src', 'runtime', 'tests', 'tools'):
         files.extend(path for path in (ROOT / directory).rglob('*')
                      if path.suffix in ('.py', '.lua', '.luau') and '__pycache__' not in path.parts)
     entries = {path.relative_to(ROOT).as_posix(): path.read_bytes() for path in sorted(set(files))}
