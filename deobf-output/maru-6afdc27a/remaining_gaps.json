@@ -1,0 +1,171 @@
+{
+  "fresh_initialization_reconstructed": false,
+  "main_unresolved_reasons": [
+    "analysis time budget exhausted before this instruction",
+    "arith on LTable#398 4294967296",
+    "arith on b'>f' 4294967296",
+    "constant not decoded: slot 10990",
+    "constant not decoded: slot 13331",
+    "constant not decoded: slot 2952",
+    "constant not decoded: slot 69",
+    "constant not decoded: slot 7971",
+    "constant not decoded: slot 7976",
+    "constant not decoded: slot 7999",
+    "constant not decoded: slot 8001",
+    "constant not decoded: slot 8033",
+    "constant not decoded: slot 8036",
+    "constant not decoded: slot 8038",
+    "needs a constant that is not decoded yet",
+    "symbolic next pc/mode: (r2 Add 1) / 124",
+    "symbolic next pc/mode: (r2 Add 1) / 61",
+    "symbolic next pc/mode: (r3 Add 1) / 61"
+  ],
+  "main_error_context_counts": {
+    "arith on LTable#398 4294967296": 5,
+    "needs a constant that is not decoded yet": 22,
+    "symbolic next pc/mode: (r2 Add 1) / 124": 9,
+    "symbolic next pc/mode: (r2 Add 1) / 61": 13,
+    "symbolic next pc/mode: (r3 Add 1) / 61": 15,
+    "arith on b'>f' 4294967296": 5
+  },
+  "main_constant_requests": [
+    "1,self,10,10990",
+    "1,self,10,13331@6349",
+    "1,self,10,15530@1202",
+    "1,self,10,2952@6355",
+    "1,self,10,69",
+    "1,self,10,7971",
+    "1,self,10,7976",
+    "1,self,10,7999@1722",
+    "1,self,10,8001@1507",
+    "1,self,10,8033@1577",
+    "1,self,10,8036@1311",
+    "1,self,10,8038@1233",
+    "1,self,6,950@320"
+  ],
+  "main_budget_frontier_contexts": 5345,
+  "helpers_with_explicit_unresolved_sites": [
+    {
+      "function": 4,
+      "unresolved_sites": 262,
+      "reasons": [
+        "analysis time budget exhausted before this instruction",
+        "constant not decoded: slot 108"
+      ]
+    },
+    {
+      "function": 5,
+      "unresolved_sites": 543,
+      "reasons": [
+        "analysis time budget exhausted before this instruction",
+        "compare None 103",
+        "constant not decoded: slot 16",
+        "constant not decoded: slot 499"
+      ]
+    },
+    {
+      "function": 13,
+      "unresolved_sites": 468,
+      "reasons": [
+        "analysis time budget exhausted before this instruction",
+        "constant not decoded: slot 237",
+        "constant not decoded: slot 478",
+        "constant not decoded: slot 814"
+      ]
+    },
+    {
+      "function": 14,
+      "unresolved_sites": 4,
+      "reasons": [
+        "constant not decoded: slot 17"
+      ]
+    },
+    {
+      "function": 23,
+      "unresolved_sites": 1061,
+      "reasons": [
+        "analysis time budget exhausted before this instruction",
+        "bit32.band failed: invalid literal for int() with base 10: b'table'",
+        "buffer.readu8 out of bounds"
+      ]
+    },
+    {
+      "function": 29,
+      "unresolved_sites": 860,
+      "reasons": [
+        "analysis time budget exhausted before this instruction"
+      ]
+    },
+    {
+      "function": 31,
+      "unresolved_sites": 1,
+      "reasons": [
+        "table.move register/list expansion exceeds 4096 elements"
+      ]
+    },
+    {
+      "function": 33,
+      "unresolved_sites": 601,
+      "reasons": [
+        "analysis time budget exhausted before this instruction",
+        "constant not decoded: slot 317",
+        "constant not decoded: slot 318"
+      ]
+    },
+    {
+      "function": 35,
+      "unresolved_sites": 1,
+      "reasons": [
+        "buffer.readu8 out of bounds"
+      ]
+    },
+    {
+      "function": 36,
+      "unresolved_sites": 1,
+      "reasons": [
+        "analysis time budget exhausted before this instruction"
+      ]
+    },
+    {
+      "function": 37,
+      "unresolved_sites": 1,
+      "reasons": [
+        "analysis time budget exhausted before this instruction"
+      ]
+    },
+    {
+      "function": 38,
+      "unresolved_sites": 1389,
+      "reasons": [
+        "analysis time budget exhausted before this instruction",
+        "arith on b'lrotate' 4294967296",
+        "constant not decoded: slot 1234",
+        "constant not decoded: slot 394"
+      ]
+    },
+    {
+      "function": 42,
+      "unresolved_sites": 198,
+      "reasons": [
+        "analysis time budget exhausted before this instruction"
+      ]
+    },
+    {
+      "function": 43,
+      "unresolved_sites": 1,
+      "reasons": [
+        "buffer.readu8 out of bounds"
+      ]
+    }
+  ],
+  "structured_attempts_without_candidate": [
+    {
+      "function": 18,
+      "reason": "Traceback (most recent call last):\n  File \"/data/data/com.termux/files/home/deobf-work/key-6afdc27a0e0a5c143c48f7fc/lift_runtime.py\", line 190, in main\n    body, params, unresolved, jumps = D.backend.lower(\n                                      ~~~~~~~~~~~~~~~^\n        state.key(lf.vm.kstack_link), order, D, lf.vm.kstack_link,\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        'r', {}, unresolved_closure)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/backend.py\", line 61, in lower\n    entry, body, sr = ST.structure(entry, blocks, own)\n                      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/structure.py\", line 896, in structure\n    k = split_node(blocks, h, sr, [p for p in blocks[h].preds\n                                   if p not in sr.loop_body[h]])\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/structure.py\", line 1156, in split_node\n    m = copy_region(blocks, region)\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/structure.py\", line 1045, in copy_region\n    m[r] = _new_id(blocks)\n           ~~~~~~~^^^^^^^^\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/structure.py\", line 1059, in _new_id\n    return max(blocks) + 1\n           ~~~^^^^^^^^\n  File \"/data/data/com.termux/files/home/deobf-work/key-6afdc27a0e0a5c143c48f7fc/lift_runtime.py\", line 186, in export_expired\n    raise TimeoutError('Source structuring exceeded its time budget')\nTimeoutError: Source structuring exceeded its time budget"
+    },
+    {
+      "function": 27,
+      "reason": "Traceback (most recent call last):\n  File \"/data/data/com.termux/files/home/deobf-work/key-6afdc27a0e0a5c143c48f7fc/lift_runtime.py\", line 190, in main\n    body, params, unresolved, jumps = D.backend.lower(\n                                      ~~~~~~~~~~~~~~~^\n        state.key(lf.vm.kstack_link), order, D, lf.vm.kstack_link,\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n        'r', {}, unresolved_closure)\n        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/backend.py\", line 50, in lower\n    s_.values = CG.map_multi(s_.values, conv)\n                ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/codegen.py\", line 108, in map_multi\n    return Multi([map_expr(x, fn) for x in m.items], map_tail(m.tail, fn))\n                                                     ~~~~~~~~^^^^^^^^^^^^\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/codegen.py\", line 118, in map_tail\n    return InlineTail(map_expr(t.call, fn))\n                      ~~~~~~~~^^^^^^^^^^^^\n  File \"/data/data/com.termux/files/home/deobf-work/key-6afdc27a0e0a5c143c48f7fc/codegen_fixes.py\", line 22, in map_expr\n    return original_map(expr, transform)\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/codegen.py\", line 96, in map_expr\n    return CallE(map_expr(e.fn, fn), map_multi(e.args, fn), e.method)\n                                     ~~~~~~~~~^^^^^^^^^^^^\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/codegen.py\", line 108, in map_multi\n    return Multi([map_expr(x, fn) for x in m.items], map_tail(m.tail, fn))\n                  ~~~~~~~~^^^^^^^\n  File \"/data/data/com.termux/files/home/deobf-work/key-6afdc27a0e0a5c143c48f7fc/codegen_fixes.py\", line 22, in map_expr\n    return original_map(expr, transform)\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/codegen.py\", line 84, in map_expr\n    r = fn(e)\n  File \"/data/data/com.termux/files/home/Deobfuscator-Luraph-V15-master/core/backend.py\", line 46, in conv\n    return closure(x, names) if isinstance(x, ClosureExpr) else None\n           ~~~~~~~^^^^^^^^^^\n  File \"/data/data/com.termux/files/home/deobf-work/key-6afdc27a0e0a5c143c48f7fc/lift_runtime.py\", line 184, in unresolved_closure\n    raise D.Unsupported('nested closure requires separate export')\nluasym.Unsupported: nested closure requires separate export"
+    }
+  ]
+}
